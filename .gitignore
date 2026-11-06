@@ -9,3 +9,7 @@ storage/
 # Fixtures do harness, geradas por tests/generate_fixtures.sh (ou tests/data.tar.gz)
 tests/data/
 
+
+# Logs e arquivos gerados pelo harness de fluxo (tests/flow/run.sh).
+tests/flow/logs/
+tests/flow/out/
