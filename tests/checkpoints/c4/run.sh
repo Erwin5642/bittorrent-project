@@ -1,8 +1,8 @@
-#Curso de Ciência da Computação
-#Professor Dr. Rubens Barbosa Filho
-#Ano: 2015
-
 #!/usr/bin/env bash
+# Computer Science Program (UEMS)
+# Prof. Dr. Rubens Barbosa Filho
+# Year: 2015
+
 set -u
 source "$(dirname "$0")/../../shared/common.sh"
 
@@ -18,8 +18,8 @@ for port in 5101 5102 5103 5104; do
 done
 sleep 8
 
-# O último nó deve ser o de maior prioridade na configuração.
-# Primeiro derruba o coordenador esperado (SP4).
+# The last node must have the highest priority in the configuration.
+# First kill the expected coordinator (SP4).
 kill -9 "${PIDS[3]}" 2>/dev/null || true
 sleep $((FAILURE_TIMEOUT_SEC + 4))
 
@@ -28,8 +28,8 @@ if [[ -x "$CLIENT_BIN" ]]; then
     "$CLIENT_BIN" --cmd state --host 127.0.0.1 --port 5101 >>"$LOG" 2>&1 || true
 fi
 
-assert_contains "$LOG" 'ELECTION|Election' "Eleição foi iniciada"
-assert_contains "$LOG" 'COORDINATOR|Coordinator' "Novo coordenador foi anunciado"
-assert_contains "$LOG" 'SMR|log|LogIndex|checkpoint' "Há evidência de SMR/log"
+assert_contains "$LOG" 'ELECTION|Election' "Election was started"
+assert_contains "$LOG" 'COORDINATOR|Coordinator' "New coordinator was announced"
+assert_contains "$LOG" 'SMR|log|LogIndex|checkpoint' "SMR/log evidence found"
 assert_no_crash "$LOG"
 summary

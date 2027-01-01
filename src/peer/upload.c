@@ -1,10 +1,10 @@
 /*
- * upload.c — pipeline de upload do CP2 (Aluno 1).
- * arquivo -> SHA-256 (ObjectID + hash por chunk) -> LZ4 -> storage local
- * -> file_metadata_t (para o peer enviar via STORE).
- * upload_send_chunks entrega os blocos ja comprimidos ao Super Peer.
- * A compressão + gravação dos chunks é paralela (thread pool): cada worker
- * cuida de um subconjunto de índices, gravando arquivos de chunk distintos.
+ * upload.c — CP2 upload pipeline.
+ * file -> SHA-256 (ObjectID + per-chunk hash) -> LZ4 -> local storage
+ * -> file_metadata_t (for the peer to send via STORE).
+ * upload_send_chunks delivers the already-compressed blocks to the Super Peer.
+ * Compression + writing of chunks is parallel (thread pool): each worker
+ * handles a subset of indices, writing distinct chunk files.
  */
 #include <pthread.h>
 #include <stdint.h>
@@ -23,18 +23,18 @@
 #include "../../include/common/node.h"
 #include "../../include/common/protocol.h"
 
-_Static_assert(CHUNK_SIZE == CHUNK_PLAIN_MAX, "CHUNK_SIZE e CHUNK_PLAIN_MAX divergiram");
+_Static_assert(CHUNK_SIZE == CHUNK_PLAIN_MAX, "CHUNK_SIZE and CHUNK_PLAIN_MAX diverged");
 
-/** Número de threads na compressão/gravação paralela de chunks. */
+/** Number of threads for parallel chunk compression/writing. */
 #define TRANSFER_WORKERS 4
 
-/* Último componente de um caminho ("dir/sub/a.pdf" -> "a.pdf"). */
+/* Last component of a path ("dir/sub/a.pdf" -> "a.pdf"). */
 static const char *base_name(const char *path) {
 	const char *slash = strrchr(path, '/');
 	return slash ? slash + 1 : path;
 }
 
-/* Lê o arquivo inteiro para um buffer alocado; preenche out e len. Devolve 1/0. */
+/* Reads the whole file into an allocated buffer; fills out and len. Returns 1/0. */
 static int read_file(const char *path, uint8_t **out, size_t *len) {
 	FILE *fp;
 	long size;
@@ -54,7 +54,7 @@ static int read_file(const char *path, uint8_t **out, size_t *len) {
 	}
 	*out = buf;
 	*len = (size_t)size;
-	buf = NULL; /* ownership transferida */
+	buf = NULL; /* ownership transferred */
 	rc = 1;
 done:
 	free(buf);
@@ -62,7 +62,7 @@ done:
 	return rc;
 }
 
-/* Trabalho de um worker: chunks start, start+workers, ... */
+/* Worker job: chunks start, start+workers, ... */
 typedef struct {
 	const char *root;
 	const uint8_t *data;
@@ -74,7 +74,7 @@ typedef struct {
 	int ok;
 } ul_task_t;
 
-/* Comprime e grava no storage os chunks do worker. */
+/* Compresses and writes the worker's chunks to storage. */
 static void *ul_worker(void *arg) {
 	ul_task_t *t = arg;
 	size_t comp_cap = lz4_compress_bound(CHUNK_SIZE);
@@ -102,7 +102,7 @@ static void *ul_worker(void *arg) {
 	return NULL;
 }
 
-/* Comprime+grava todos os chunks em paralelo. 1 se todos os workers ok. */
+/* Compresses and writes all chunks in parallel. 1 if all workers succeed. */
 static int store_chunks(const char *root, const uint8_t *data, size_t len,
                         const uint8_t *object_id, uint32_t chunk_count) {
 	pthread_t th[TRANSFER_WORKERS];
@@ -142,16 +142,16 @@ int upload_prepare(const char *path, const char *storage_root,
 	if (!read_file(path, &buf, &len))
 		return 0;
 
-	/* ObjectID + hash de cada chunk (bytes originais). */
+	/* ObjectID + hash of each chunk (original bytes). */
 	if (!fragment_buffer(buf, len, &frag))
 		goto done;
 
-	/* Comprime e grava os chunks em paralelo. */
+	/* Compresses and writes the chunks in parallel. */
 	if (frag.chunk_count > 0 &&
 	    !store_chunks(storage_root, buf, len, frag.object_id, frag.chunk_count))
 		goto done;
 
-	/* Monta o metadado; assume a posse da cauda de hashes da fragmentação. */
+	/* Builds the metadata; takes ownership of the hash tail from fragmentation. */
 	metadata_init(out_meta);
 	memcpy(out_meta->object_id, frag.object_id, METADATA_OBJECT_ID_SIZE);
 	snprintf(out_meta->filename, METADATA_FILENAME_MAX, "%s", base_name(path));
@@ -160,13 +160,13 @@ int upload_prepare(const char *path, const char *storage_root,
 	out_meta->version = 1;
 	memcpy(out_meta->owner.bytes, owner->bytes, NODE_ID_SIZE);
 	out_meta->chunk_hashes = frag.chunk_hashes;
-	frag.chunk_hashes = NULL; /* posse transferida para out_meta */
+	frag.chunk_hashes = NULL; /* ownership transferred to out_meta */
 
 	rc = 1;
 
 done:
 	free(buf);
-	file_fragmentation_release(&frag); /* no-op se a posse já foi transferida */
+	file_fragmentation_release(&frag); /* no-op if ownership was already transferred */
 	return rc;
 }
 
@@ -195,7 +195,7 @@ void upload_print_report(const file_metadata_t *meta) {
 	fflush(stdout);
 }
 
-/* Um worker: chunks start, start+workers, ... cada um na própria conexão. */
+/* One worker: chunks start, start+workers, ... each on its own connection. */
 typedef struct {
 	const char *host;
 	uint16_t port;

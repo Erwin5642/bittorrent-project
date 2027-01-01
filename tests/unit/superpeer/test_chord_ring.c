@@ -15,7 +15,7 @@
 
 /**
  * @file test_chord_ring.c
- * @brief Dois Super Peers fecham o anel: cada um vira sucessor e predecessor do outro.
+ * @brief Two Super Peers close the ring: each becomes the other's successor and predecessor.
  */
 
 #define PORT_A 56121
@@ -85,12 +85,12 @@ static void test_two_nodes_close_the_ring(void) {
   struct timespec now;
   int closed = 0;
 
-  expect(write_conf(CONF_A, PORT_A, 0) == 1, "config de A");
-  expect(write_conf(CONF_B, PORT_B, PORT_A) == 1, "config de B");
-  expect(superpeer_init(&a, CONF_A, PORT_A, "ring-a") == 1, "A escuta");
-  expect(superpeer_init(&b, CONF_B, PORT_B, "ring-b") == 1, "B escuta");
-  expect(pthread_create(&thread_a, NULL, run_superpeer, &a) == 0, "accept de A");
-  expect(pthread_create(&thread_b, NULL, run_superpeer, &b) == 0, "accept de B");
+  expect(write_conf(CONF_A, PORT_A, 0) == 1, "config of A");
+  expect(write_conf(CONF_B, PORT_B, PORT_A) == 1, "config of B");
+  expect(superpeer_init(&a, CONF_A, PORT_A, "ring-a") == 1, "A listens");
+  expect(superpeer_init(&b, CONF_B, PORT_B, "ring-b") == 1, "B listens");
+  expect(pthread_create(&thread_a, NULL, run_superpeer, &a) == 0, "accept of A");
+  expect(pthread_create(&thread_b, NULL, run_superpeer, &b) == 0, "accept of B");
 
   clock_gettime(CLOCK_MONOTONIC, &start);
   do {
@@ -109,11 +109,11 @@ static void test_two_nodes_close_the_ring(void) {
     nanosleep(&(struct timespec){.tv_nsec = 50L * 1000000L}, NULL);
   } while (1);
 
-  expect(closed == 1, "A e B fecham o circulo");
-  expect(knows(&a, b.cfg.ipv4, PORT_B) == 1, "A guarda B na membership");
-  expect(knows(&b, a.cfg.ipv4, PORT_A) == 1, "B guarda A na membership");
+  expect(closed == 1, "A and B close the circle");
+  expect(knows(&a, b.cfg.ipv4, PORT_B) == 1, "A keeps B in membership");
+  expect(knows(&b, a.cfg.ipv4, PORT_A) == 1, "B keeps A in membership");
   pthread_mutex_lock(&a.chord.lock);
-  expect(a.chord.fingers[0].port == PORT_B, "finger 0 de A aponta para B");
+  expect(a.chord.fingers[0].port == PORT_B, "finger 0 of A points to B");
   pthread_mutex_unlock(&a.chord.lock);
 
   {
@@ -126,7 +126,7 @@ static void test_two_nodes_close_the_ring(void) {
     int fd;
 
     fd = net_connect("127.0.0.1", PORT_A);
-    expect(fd >= 0, "lookup conecta em A");
+    expect(fd >= 0, "lookup connects to A");
     if (fd >= 0) {
       memset(&hdr, 0, sizeof hdr);
       hdr.protocol_ver = PROTOCOL_VER;
@@ -135,15 +135,15 @@ static void test_two_nodes_close_the_ring(void) {
       hdr.pl_size = NODE_ID_SIZE;
       memcpy(hdr.src_node, a.self_id.bytes, NODE_ID_SIZE);
       expect(simple_send(fd, frame, b.self_id.bytes, NODE_ID_SIZE, &hdr) == NET_OK,
-             "lookup enviado");
+             "lookup sent");
       msg = simple_recv(fd, reply, sizeof reply);
       net_close(fd);
-      expect(msg.status == NET_OK && msg.header.msg_type == FIND_SUCCESSOR, "lookup respondido");
+      expect(msg.status == NET_OK && msg.header.msg_type == FIND_SUCCESSOR, "lookup answered");
       expect(chord_lookup_path_unpack(path, CHORD_LOOKUP_PATH_MAX, &count, reply,
                                       msg.header.pl_size) == 1,
-             "caminho do lookup");
+             "lookup path");
       expect(count >= 2 && path[0].port == PORT_A && path[count - 1].port == PORT_B,
-             "o dono do id de B e B");
+             "owner of B's id is B");
     }
   }
 }
@@ -155,6 +155,6 @@ int main(void) {
   rc = test_report();
   fflush(stdout);
   fflush(stderr);
-  /* As threads de accept e de manutenção continuam vivas. exit() as encontra no meio de um printf. */
+  /* The accept and maintenance threads are still running. exit() catches them in the middle of a printf. */
   _Exit(rc);
 }

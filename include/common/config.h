@@ -8,84 +8,84 @@
 
 /**
  * @file config.h
- * @brief Parser de arquivos .conf (`chave=valor` ou roster CSV) e configuração local do nó.
+ * @brief Parser for .conf files (`key=value` or CSV roster) and local node configuration.
  */
 
-/** Número máximo de Super Peers de bootstrap. */
+/** Maximum number of bootstrap Super Peers. */
 #define CONFIG_BOOTSTRAP_MAX 8
 
-/** Tamanho máximo de uma linha do .conf, incluindo o NUL. */
+/** Maximum length of a .conf line, including the NUL. */
 #define CONFIG_LINE_MAX 256
 
 /**
- * @brief Endereço IP+porta de um Super Peer de bootstrap.
+ * @brief IP+port address of a bootstrap Super Peer.
  */
 typedef struct {
   uint32_t ipv4; /**< IPv4, network byte order. */
-  uint16_t port; /**< Porta TCP, host byte order. */
+  uint16_t port; /**< TCP port, host byte order. */
 } node_endpoint_t;
 
 /**
- * @brief Configuração local lida do arquivo .conf.
+ * @brief Local configuration read from the .conf file.
  *
- * Chaves: `ip`, `port`, `type` (obrigatórias) e `bootstrap` (opcional).
+ * Keys: `ip`, `port`, `type` (required) and `bootstrap` (optional).
  */
 typedef struct {
-  uint32_t ipv4; /**< IPv4 anunciado, network byte order. */
-  uint16_t port; /**< Porta TCP, host byte order. */
-  node_type_t node_type; /**< PEER ou SUPERPEER. */
-  node_endpoint_t bootstrap[CONFIG_BOOTSTRAP_MAX]; /**< Super Peers iniciais. */
-  int bootstrap_count; /**< Quantidade válida em @c bootstrap. */
+  uint32_t ipv4; /**< Advertised IPv4, network byte order. */
+  uint16_t port; /**< TCP port, host byte order. */
+  node_type_t node_type; /**< PEER or SUPERPEER. */
+  node_endpoint_t bootstrap[CONFIG_BOOTSTRAP_MAX]; /**< Initial Super Peers. */
+  int bootstrap_count; /**< Number of valid entries in @c bootstrap. */
 } node_config_t;
 
 /**
- * @brief Carrega um arquivo `chave=valor` para @p out.
- * @param path Caminho do .conf (ex.: `config/sp1.conf`).
- * @param out Destino; o caller aloca.
- * @return 1 em sucesso, 0 se o arquivo ou algum campo for inválido.
- * @note `ip` é o endereço anunciado (NodeID), não o bind de `net_listen`.
- *       `bootstrap` vazio ou ausente = primeiro Super Peer da overlay.
+ * @brief Loads a `key=value` file into @p out.
+ * @param path Path of the .conf (e.g. `config/sp1.conf`).
+ * @param out Destination; the caller allocates.
+ * @return 1 on success, 0 if the file or any field is invalid.
+ * @note `ip` is the advertised address (NodeID), not the bind address of `net_listen`.
+ *       Empty or missing `bootstrap` = first Super Peer of the overlay.
  */
 int node_config_load(const char *path, node_config_t *out);
 
-/** Teto de linhas `superpeer` lidas por @c node_roster_priorities. */
+/** Ceiling on `superpeer` lines read by @c node_roster_priorities. */
 #define CONFIG_ROSTER_MAX 64
 
 /**
- * @brief Prioridade de um Super Peer no roster, pela coluna `prioridade` (CP4).
+ * @brief Priority of a Super Peer in the roster, from the `priority` column (CP4).
  */
 typedef struct {
   uint32_t ipv4;     /**< IPv4, network byte order. */
-  uint16_t port;     /**< Porta TCP, host byte order. */
-  uint32_t priority; /**< Coluna `prioridade`; maior vence a eleição Bully. */
+  uint16_t port;     /**< TCP port, host byte order. */
+  uint32_t priority; /**< `priority` column; the highest wins the Bully election. */
 } node_priority_t;
 
 /**
- * @brief Lê a coluna `prioridade` de todas as linhas `superpeer` do roster.
+ * @brief Reads the `priority` column of all `superpeer` lines in the roster.
  *
- * Mesma validação de @c node_roster_load. Linhas `peer` ficam de fora.
- * @param path Caminho do roster.
- * @param out Destino; o caller aloca @p cap entradas.
- * @param cap Capacidade de @p out. Mais linhas `superpeer` que isso falha.
- * @param count Quantidade de entradas preenchidas.
- * @return 1 em sucesso, 0 se o arquivo ou alguma linha for inválida.
+ * Same validation as @c node_roster_load. `peer` lines are skipped.
+ * @param path Path of the roster.
+ * @param out Destination; the caller allocates @p cap entries.
+ * @param cap Capacity of @p out. More `superpeer` lines than this fails.
+ * @param count Number of entries filled.
+ * @return 1 on success, 0 if the file or any line is invalid.
  */
 int node_roster_priorities(const char *path, node_priority_t *out, size_t cap, size_t *count);
 
 /**
- * @brief Carrega a linha do próprio nó num roster CSV.
+ * @brief Loads the node's own line from a CSV roster.
  *
- * Cada linha é `nome,tipo,ip,porta,id,prioridade`. A linha cuja porta é
- * @p self_port preenche @p out e @p name. O bootstrap é a primeira linha
- * `superpeer` do arquivo quando ela não é o próprio nó; se for, o bootstrap
- * fica vazio.
- * @param path Caminho do roster.
- * @param self_port Porta deste processo, usada para escolher a linha. 0 falha.
- * @param out Destino da config; o caller aloca.
- * @param name Nome lógico da linha escolhida. O caller aloca.
- * @param name_cap Capacidade de @p name, incluindo o NUL.
- * @return 1 em sucesso, 0 se o arquivo, a porta ou algum campo for inválido.
- * @note As colunas `id` e `prioridade` são conferidas e não entram no NodeID.
+ * Each line is `name,type,ip,port,id,priority`. The line whose port is
+ * @p self_port fills @p out and @p name. The bootstrap is the first
+ * `superpeer` line of the file when it is not the node itself; if it is, the
+ * bootstrap is left empty.
+ * @param path Path of the roster.
+ * @param self_port Port of this process, used to pick the line. 0 fails.
+ * @param out Config destination; the caller allocates.
+ * @param name Logical name of the chosen line. The caller allocates.
+ * @param name_cap Capacity of @p name, including the NUL.
+ * @return 1 on success, 0 if the file, the port, or any field is invalid.
+ * @note The `id` and `priority` columns are checked and do not feed into the NodeID.
  */
 int node_roster_load(const char *path, uint16_t self_port, node_config_t *out, char *name,
                      size_t name_cap);

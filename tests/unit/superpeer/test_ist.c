@@ -6,7 +6,7 @@
 
 /**
  * @file test_ist.c
- * @brief Delta do IST, sem socket.
+ * @brief IST delta, without sockets.
  */
 
 static void fill_id(uint8_t id[METADATA_OBJECT_ID_SIZE], uint8_t seed) {
@@ -44,12 +44,12 @@ static int seal_put(smr_entry_t *entry, uint64_t index, const char *name) {
 static void apply_named(smr_log_t *log, metadata_table_t *table, uint64_t index, const char *name) {
   smr_entry_t entry;
 
-  expect(seal_put(&entry, index, name) == 1, "sela");
-  expect(smr_log_apply(log, table, &entry) == 1, "aplica");
+  expect(seal_put(&entry, index, name) == 1, "seals");
+  expect(smr_log_apply(log, table, &entry) == 1, "apply");
 }
 
 /**
- * @brief Pedinte em 3 recebe 4 e 5. Pedinte em 0 recebe o log. Pedinte em dia recebe zero.
+ * @brief A requester at 3 receives 4 and 5. A requester at 0 receives the log. An up-to-date requester receives nothing.
  */
 static void test_delta_bounds(void) {
   smr_log_t *log = calloc(1, sizeof *log);
@@ -64,22 +64,22 @@ static void test_delta_bounds(void) {
     apply_named(log, table, i + 1, names[i]);
   }
   log->checkpoint_index = 3;
-  expect(log->last_applied == 5, "lider em 5");
+  expect(log->last_applied == 5, "leader at 5");
 
-  expect(smr_ist_offer(log, 3, &offer, missing, 8) == 1, "oferta do 3");
+  expect(smr_ist_offer(log, 3, &offer, missing, 8) == 1, "offer for 3");
   expect(offer.missing_count == 2 && offer.checkpoint_index == 3 && offer.source_last_applied == 5,
-         "faltam 4 e 5");
-  expect(missing[0]->log_index == 4 && missing[1]->log_index == 5, "ordem");
-  expect(strcmp(missing[0]->name, "D") == 0 && strcmp(missing[1]->name, "E") == 0, "nomes");
+         "4 and 5 missing");
+  expect(missing[0]->log_index == 4 && missing[1]->log_index == 5, "order");
+  expect(strcmp(missing[0]->name, "D") == 0 && strcmp(missing[1]->name, "E") == 0, "names");
 
-  expect(smr_ist_offer(log, 0, &offer, missing, 8) == 1, "oferta do zero");
+  expect(smr_ist_offer(log, 0, &offer, missing, 8) == 1, "offer from zero");
   expect(offer.missing_count == 5 && missing[0]->log_index == 1 && missing[4]->log_index == 5,
-         "log inteiro");
+         "whole log");
 
-  expect(smr_ist_offer(log, 5, &offer, missing, 8) == 1, "oferta em dia");
-  expect(offer.missing_count == 0, "nada a transferir");
-  expect(smr_ist_offer(NULL, 0, &offer, missing, 8) == 0, "log nulo");
-  expect(smr_ist_offer(log, 0, NULL, missing, 8) == 0, "oferta nula");
+  expect(smr_ist_offer(log, 5, &offer, missing, 8) == 1, "up-to-date offer");
+  expect(offer.missing_count == 0, "nothing to transfer");
+  expect(smr_ist_offer(NULL, 0, &offer, missing, 8) == 0, "null log");
+  expect(smr_ist_offer(log, 0, NULL, missing, 8) == 0, "null offer");
 
   smr_log_shutdown(log);
   metadata_table_clear(table);
@@ -88,7 +88,7 @@ static void test_delta_bounds(void) {
 }
 
 /**
- * @brief O slot PREPARED não entra no delta. Aplicar o delta em ordem replica a version.
+ * @brief The PREPARED slot is not part of the delta. Applying the delta in order replicates the version.
  */
 static void test_delta_apply_and_ignores_prepared(void) {
   smr_log_t *source = calloc(1, sizeof *source);
@@ -105,18 +105,18 @@ static void test_delta_apply_and_ignores_prepared(void) {
   metadata_table_init(dest_table);
   apply_named(source, source_table, 1, "A");
   apply_named(source, source_table, 2, "B");
-  expect(seal_put(&extra, 3, "C") == 1, "sela C");
-  expect(smr_prepare_vote(source, &extra) == 1, "C fica so no slot");
-  expect(smr_ist_offer(source, 0, &offer, missing, 8) == 1, "oferta");
-  expect(offer.missing_count == 2, "PREPARED nao entra");
+  expect(seal_put(&extra, 3, "C") == 1, "seal C");
+  expect(smr_prepare_vote(source, &extra) == 1, "C stays only in the slot");
+  expect(smr_ist_offer(source, 0, &offer, missing, 8) == 1, "offer");
+  expect(offer.missing_count == 2, "PREPARED is excluded");
 
   for (i = 0; i < offer.missing_count; i++) {
-    expect(smr_log_apply(dest, dest_table, missing[i]) == 1, "aplica delta");
+    expect(smr_log_apply(dest, dest_table, missing[i]) == 1, "applies delta");
   }
-  expect(dest->last_applied == 2, "destino alcanca o commit");
+  expect(dest->last_applied == 2, "destination reaches the commit");
   found = metadata_table_find_name(dest_table, "B");
-  expect(found != NULL && found->version == 1, "version da entrada");
-  expect(metadata_table_find_name(dest_table, "C") == NULL, "C nao foi transferido");
+  expect(found != NULL && found->version == 1, "entry version");
+  expect(metadata_table_find_name(dest_table, "C") == NULL, "C was not transferred");
 
   smr_log_shutdown(source);
   smr_log_shutdown(dest);
@@ -129,7 +129,7 @@ static void test_delta_apply_and_ignores_prepared(void) {
 }
 
 /**
- * @brief Buraco não avança last_applied. Cap menor que o delta não estoura o array.
+ * @brief A hole does not advance last_applied. A cap smaller than the delta does not overflow the array.
  */
 static void test_gap_and_short_cap(void) {
   smr_log_t *log = calloc(1, sizeof *log);
@@ -148,15 +148,15 @@ static void test_gap_and_short_cap(void) {
   hole.version = 1;
   set_name(hole.name, "gap");
   memcpy(hole.object_id, id, METADATA_OBJECT_ID_SIZE);
-  expect(smr_entry_seal_checksum(&hole) == 1, "sela buraco");
-  expect(smr_log_apply(log, table, &hole) == 0, "buraco nao aplica");
-  expect(log->last_applied == 0 && log->count == 0, "last_applied parado");
+  expect(smr_entry_seal_checksum(&hole) == 1, "seal hole");
+  expect(smr_log_apply(log, table, &hole) == 0, "hole is not applied");
+  expect(log->last_applied == 0 && log->count == 0, "last_applied stalled");
 
   apply_named(log, table, 1, "A");
   apply_named(log, table, 2, "B");
   apply_named(log, table, 3, "C");
-  expect(smr_ist_offer(log, 0, &offer, only, 1) == 1, "cap de um");
-  expect(offer.missing_count == 3 && only[0]->log_index == 1, "conta as tres e escreve a primeira");
+  expect(smr_ist_offer(log, 0, &offer, only, 1) == 1, "cap of one");
+  expect(offer.missing_count == 3 && only[0]->log_index == 1, "counts all three and writes the first");
 
   smr_log_shutdown(log);
   metadata_table_clear(table);

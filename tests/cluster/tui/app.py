@@ -1,7 +1,7 @@
-"""TUI (Textual) do harness: visão de cliente BitTorrent e visão de gerenciamento do cluster.
+"""Textual TUI for the harness: a BitTorrent client view and a cluster management view.
 
-Tudo passa pelo tests/cluster/cluster.sh; esta interface não reimplementa nenhuma lógica.
-Execução: tests/cluster/tui/run.sh  (ou: python app.py)
+Everything goes through tests/cluster/cluster.sh; this interface does not reimplement any logic.
+Run: tests/cluster/tui/run.sh  (or: python app.py)
 """
 
 from __future__ import annotations
@@ -44,12 +44,12 @@ def blank_to_none(value: object) -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# Modais
+# Modals
 # ---------------------------------------------------------------------------
 
 
 class FormModal(ModalScreen["list[str] | None"]):
-    """Formulário simples: um Input por campo. Devolve a lista de valores ou None."""
+    """Simple form: one Input per field. Returns the list of values or None."""
 
     DEFAULT_CSS = """
     FormModal { align: center middle; }
@@ -57,7 +57,7 @@ class FormModal(ModalScreen["list[str] | None"]):
     FormModal Horizontal { height: auto; margin-top: 1; align-horizontal: right; }
     FormModal Button { margin-left: 1; }
     """
-    BINDINGS = [Binding("escape", "cancel", "Cancelar")]
+    BINDINGS = [Binding("escape", "cancel", "Cancel")]
 
     def __init__(self, title: str, fields: list[tuple[str, str]]) -> None:
         super().__init__()
@@ -71,7 +71,7 @@ class FormModal(ModalScreen["list[str] | None"]):
                 yield Label(label)
                 yield Input(value=default, id=f"f{i}")
             with Horizontal():
-                yield Button("Cancelar", id="cancel")
+                yield Button("Cancel", id="cancel")
                 yield Button("OK", id="ok", variant="primary")
 
     def on_mount(self) -> None:
@@ -94,7 +94,7 @@ class FormModal(ModalScreen["list[str] | None"]):
 
 
 class UploadModal(ModalScreen["str | None"]):
-    """Escolhe um arquivo de teste (out/files) ou digita o caminho relativo a run/<cliente>/."""
+    """Picks a test file (out/files) or types a path relative to run/<client>/."""
 
     DEFAULT_CSS = """
     UploadModal { align: center middle; }
@@ -103,17 +103,17 @@ class UploadModal(ModalScreen["str | None"]):
     UploadModal Horizontal { height: auto; margin-top: 1; align-horizontal: right; }
     UploadModal Button { margin-left: 1; }
     """
-    BINDINGS = [Binding("escape", "cancel", "Cancelar")]
+    BINDINGS = [Binding("escape", "cancel", "Cancel")]
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Label("[b]Upload[/b] — escolha um arquivo ou digite o caminho (relativo a run/<cliente>/)")
+            yield Label("[b]Upload[/b] — pick a file or type the path (relative to run/<client>/)")
             if runner.FIXTURES_DIR.exists():
                 yield DirectoryTree(str(runner.FIXTURES_DIR))
             yield Input(value="../files/", id="path")
             with Horizontal():
-                yield Button("Cancelar", id="cancel")
-                yield Button("Enviar", id="ok", variant="primary")
+                yield Button("Cancel", id="cancel")
+                yield Button("Send", id="ok", variant="primary")
 
     @on(DirectoryTree.FileSelected)
     def _picked(self, event: DirectoryTree.FileSelected) -> None:
@@ -130,7 +130,7 @@ class UploadModal(ModalScreen["str | None"]):
 
 
 # ---------------------------------------------------------------------------
-# Visão do cliente (aplicação BitTorrent tradicional)
+# Client view (traditional BitTorrent application)
 # ---------------------------------------------------------------------------
 
 
@@ -150,54 +150,54 @@ class ClientScreen(Screen):
     BINDINGS = [
         Binding("u", "upload", "Upload"),
         Binding("d", "download", "Download"),
-        Binding("l", "lookup", "Buscar"),
-        Binding("r", "refresh_metrics", "Atualizar métricas"),
+        Binding("l", "lookup", "Lookup"),
+        Binding("r", "refresh_metrics", "Refresh metrics"),
     ]
 
     def __init__(self) -> None:
         super().__init__()
         self.client: str | None = None
         self._seq = 0
-        self._stats = {"ok": 0, "erro": 0}
+        self._stats = {"ok": 0, "error": 0}
         self._metrics_busy = False
 
     def compose(self) -> ComposeResult:
         yield Header()
         with Horizontal():
             with Vertical(id="side"):
-                yield Label("[b]Cliente[/b]")
-                yield Select([], id="client", prompt="escolha…", allow_blank=True)
+                yield Label("[b]Client[/b]")
+                yield Select([], id="client", prompt="choose…", allow_blank=True)
                 with Horizontal(classes="row"):
-                    yield Button("Iniciar", id="start", variant="success")
-                    yield Button("Parar", id="stop", variant="warning")
+                    yield Button("Start", id="start", variant="success")
+                    yield Button("Stop", id="stop", variant="warning")
                 yield Static("", id="status")
                 yield Static("", id="summary")
-                yield Label("[b]Métricas do nó[/b] (state)")
+                yield Label("[b]Node metrics[/b] (state)")
                 yield DataTable(id="metrics", show_cursor=False)
                 with Horizontal(classes="row"):
                     yield Switch(value=False, id="auto")
                     yield Label("auto (5 s)")
-                    yield Button("Atualizar", id="refresh")
+                    yield Button("Refresh", id="refresh")
             with Vertical(id="main"):
                 with Horizontal(id="toolbar"):
                     yield Button("⬆ Upload", id="b-upload", variant="primary")
                     yield Button("⬇ Download", id="b-download", variant="primary")
-                    yield Button("🔍 Buscar", id="b-lookup")
-                    yield Button("Guardar valor", id="b-put")
+                    yield Button("🔍 Lookup", id="b-lookup")
+                    yield Button("Store value", id="b-put")
                     yield Button("Ping", id="b-ping")
                     yield Button("Join", id="b-join")
                     yield Button("Leave", id="b-leave")
-                yield Label("[b]Transferências e operações[/b]")
+                yield Label("[b]Transfers and operations[/b]")
                 yield DataTable(id="transfers", cursor_type="row")
-                yield Label("[b]Saída[/b]")
+                yield Label("[b]Output[/b]")
                 yield RichLog(id="console", wrap=True, markup=False, highlight=False)
-                yield Input(placeholder="comando livre do cliente (ex.: lookup documento_a.pdf) e Enter", id="cmd")
+                yield Input(placeholder="free client command (e.g. lookup document_a.pdf) and Enter", id="cmd")
         yield Footer()
 
     async def on_mount(self) -> None:
-        self.title = "BitTorrent — Cliente"
-        self.query_one("#transfers", DataTable).add_columns("Hora", "Operação", "Alvo", "Estado")
-        self.query_one("#metrics", DataTable).add_columns("Métrica", "Valor")
+        self.title = "BitTorrent — Client"
+        self.query_one("#transfers", DataTable).add_columns("Time", "Operation", "Target", "State")
+        self.query_one("#metrics", DataTable).add_columns("Metric", "Value")
         self.set_interval(5, self._auto_tick)
         await self.reload_clients()
 
@@ -220,24 +220,24 @@ class ClientScreen(Screen):
 
     def _need_client(self) -> str | None:
         if not self.client:
-            self.notify("Escolha um cliente primeiro.", severity="warning")
+            self.notify("Choose a client first.", severity="warning")
         return self.client
 
     def _update_summary(self) -> None:
         self.query_one("#summary", Static).update(
-            f"Operações: {self._stats['ok'] + self._stats['erro']}  "
-            f"[green]ok {self._stats['ok']}[/]  [red]erro {self._stats['erro']}[/]"
+            f"Operations: {self._stats['ok'] + self._stats['error']}  "
+            f"[green]ok {self._stats['ok']}[/]  [red]error {self._stats['error']}[/]"
         )
 
     @on(Select.Changed, "#client")
     def _client_changed(self, event: Select.Changed) -> None:
         self.client = blank_to_none(event.value)
-        self.query_one("#status", Static).update(f"Ativo: [b]{self.client or '—'}[/b]")
+        self.query_one("#status", Static).update(f"Active: [b]{self.client or '—'}[/b]")
         self.query_one("#metrics", DataTable).clear()
         if self.client:
             self.refresh_metrics()
 
-    # --- execução de comandos do cliente -----------------------------------
+    # --- client command execution -----------------------------------
 
     def run_client(self, *cmd: str) -> None:
         client = self._need_client()
@@ -247,7 +247,7 @@ class ClientScreen(Screen):
         key = f"r{self._seq}"
         table = self.query_one("#transfers", DataTable)
         target = " ".join(cmd[1:])
-        table.add_row(time.strftime("%H:%M:%S"), cmd[0], target, "⏳ executando", key=key)
+        table.add_row(time.strftime("%H:%M:%S"), cmd[0], target, "⏳ running", key=key)
         self.run_worker(self._client_job(client, list(cmd), key), group=f"cmd-{key}")
 
     async def _client_job(self, client: str, cmd: list[str], key: str) -> None:
@@ -258,14 +258,14 @@ class ClientScreen(Screen):
         rc = await runner.stream(["client", "do", client, *cmd], lambda l: (lines.append(l), console.write(l)))
         crc = runner.client_rc(lines)
         ok = rc == 0 and (crc in (None, 0))
-        self._stats["ok" if ok else "erro"] += 1
+        self._stats["ok" if ok else "error"] += 1
         self._update_summary()
         col = list(table.columns.keys())[3]
-        table.update_cell(key, col, "[green]✔ concluído[/]" if ok else f"[red]✘ erro (rc={crc if crc is not None else rc})[/]")
+        table.update_cell(key, col, "[green]✔ done[/]" if ok else f"[red]✘ error (rc={crc if crc is not None else rc})[/]")
         if cmd[0] == "state":
             self._show_metrics(lines)
 
-    # --- ações -------------------------------------------------------------
+    # --- actions -------------------------------------------------------------
 
     def action_upload(self) -> None:
         if not self._need_client():
@@ -280,13 +280,13 @@ class ClientScreen(Screen):
             if v and v[0]:
                 self.run_client("download", v[0], v[1] or v[0])
 
-        self.app.push_screen(FormModal("Download", [("Nome do arquivo na rede", ""), ("Salvar como", "baixado.bin")]), done)
+        self.app.push_screen(FormModal("Download", [("File name on the network", ""), ("Save as", "downloaded.bin")]), done)
 
     def action_lookup(self) -> None:
         if not self._need_client():
             return
         self.app.push_screen(
-            FormModal("Buscar", [("Nome ou ObjectID", "")]), lambda v: v and v[0] and self.run_client("lookup", v[0])
+            FormModal("Lookup", [("Name or ObjectID", "")]), lambda v: v and v[0] and self.run_client("lookup", v[0])
         )
 
     @on(Button.Pressed, "#b-upload")
@@ -306,7 +306,7 @@ class ClientScreen(Screen):
         if not self._need_client():
             return
         self.app.push_screen(
-            FormModal("Guardar valor", [("Nome", ""), ("Valor", "")]),
+            FormModal("Store value", [("Name", ""), ("Value", "")]),
             lambda v: v and v[0] and self.run_client("put", v[0], v[1]),
         )
 
@@ -345,7 +345,7 @@ class ClientScreen(Screen):
         console.write("$ cluster.sh " + " ".join(args))
         await runner.stream(args, console.write)
 
-    # --- métricas -----------------------------------------------------------
+    # --- metrics -----------------------------------------------------------
 
     @on(Button.Pressed, "#refresh")
     def action_refresh_metrics(self) -> None:
@@ -366,7 +366,7 @@ class ClientScreen(Screen):
     def _show_metrics(self, lines: list[str]) -> None:
         table = self.query_one("#metrics", DataTable)
         table.clear()
-        rows = runner.parse_metrics(lines) or [("saída", lines[-1] if lines else "—")]
+        rows = runner.parse_metrics(lines) or [("output", lines[-1] if lines else "—")]
         for k, v in rows:
             table.add_row(k, v)
 
@@ -376,10 +376,10 @@ class ClientScreen(Screen):
 
 
 # ---------------------------------------------------------------------------
-# Visão de gerenciamento do cluster
+# Cluster management view
 # ---------------------------------------------------------------------------
 
-# id do botão -> (id do log, argumentos do cluster.sh)
+# button id -> (log id, cluster.sh arguments)
 ACTIONS: dict[str, tuple[str, list[str]]] = {
     "a-check": ("log-cluster", ["check"]),
     "a-deploy": ("log-cluster", ["deploy"]),
@@ -423,15 +423,15 @@ class ManagerScreen(Screen):
     def compose(self) -> ComposeResult:
         yield Header()
         with TabbedContent():
-            with TabPane("Configuração", id="t-conf"):
+            with TabPane("Configuration", id="t-conf"):
                 with VerticalScroll():
-                    yield Label("[b]Padrões[/b]  (gravados em cluster.conf; vale para o próximo [i]Subir[/i])")
+                    yield Label("[b]Defaults[/b]  (saved to cluster.conf; applies to the next [i]Start[/i])")
                     with Horizontal(classes="bar"):
                         for key, label in (
-                            ("sp_per_host", "SPs/máquina"),
-                            ("clients_per_host", "clientes/máquina"),
-                            ("sp_port_base", "porta base SP"),
-                            ("client_port_base", "porta base cliente"),
+                            ("sp_per_host", "SPs/machine"),
+                            ("clients_per_host", "clients/machine"),
+                            ("sp_port_base", "SP base port"),
+                            ("client_port_base", "client base port"),
                         ):
                             yield Label(label)
                             yield Input(id=f"cf-{key}", restrict=r"\d*", classes="cf-num")
@@ -441,45 +441,45 @@ class ManagerScreen(Screen):
                     with Horizontal(classes="bar"):
                         yield Label("ssh_opts")
                         yield Input(id="cf-ssh_opts", classes="cf-wide")
-                    yield Label("[b]Máquinas[/b]")
+                    yield Label("[b]Machines[/b]")
                     yield DataTable(id="cf-hosts", cursor_type="row")
                     with Horizontal(classes="bar"):
-                        yield Button("Adicionar", id="cf-add")
-                        yield Button("Editar", id="cf-edit")
-                        yield Button("Remover", id="cf-del", variant="error")
-                    yield Label("[b]Avulsos[/b]  (linhas node/client e demais diretivas, uma por linha)")
+                        yield Button("Add", id="cf-add")
+                        yield Button("Edit", id="cf-edit")
+                        yield Button("Remove", id="cf-del", variant="error")
+                    yield Label("[b]Standalone[/b]  (node/client lines and other directives, one per line)")
                     yield TextArea(id="cf-extras")
                     with Horizontal(classes="bar"):
-                        yield Button("Salvar", id="cf-save", variant="success")
-                        yield Button("Recarregar do arquivo", id="cf-reload")
-                        yield Button("Carregar exemplo", id="cf-example")
+                        yield Button("Save", id="cf-save", variant="success")
+                        yield Button("Reload from file", id="cf-reload")
+                        yield Button("Load example", id="cf-example")
                     yield RichLog(id="log-conf", wrap=True, markup=False)
             with TabPane("Cluster", id="t-cluster"):
                 with Horizontal(classes="bar"):
-                    yield Button("Subir", id="a-up", variant="success")
-                    yield Button("Subir + clientes", id="a-upc", variant="success")
-                    yield Button("Derrubar", id="a-down", variant="error")
+                    yield Button("Start", id="a-up", variant="success")
+                    yield Button("Start + clients", id="a-upc", variant="success")
+                    yield Button("Stop all", id="a-down", variant="error")
                     yield Button("Status", id="a-status")
-                    yield Button("Rede (net)", id="a-net")
+                    yield Button("Network (net)", id="a-net")
                 with Horizontal(classes="bar"):
                     yield Button("Check", id="a-check")
                     yield Button("Deploy (sync+build)", id="a-deploy")
-                    yield Button("Limpar logs", id="a-clean")
+                    yield Button("Clean logs", id="a-clean")
                 with Horizontal(classes="bar"):
-                    yield Select([], id="proc", prompt="processo…")
+                    yield Select([], id="proc", prompt="process…")
                     yield Select([(o, o) for o in ("kill", "stop", "start", "restart")], id="op", value="restart", allow_blank=False)
-                    yield Button("Aplicar", id="a-proc")
+                    yield Button("Apply", id="a-proc")
                 yield RichLog(id="log-cluster", wrap=True, markup=False)
-            with TabPane("Métricas", id="t-metrics"):
+            with TabPane("Metrics", id="t-metrics"):
                 with Horizontal(classes="bar"):
                     yield Button("Overview", id="m-overview", variant="primary")
                     yield Button("Membership", id="m-members")
                     yield Button("Chord", id="m-chord")
-                    yield Button("Coordenador", id="m-coordinator")
-                    yield Button("Estado/LFU", id="m-state")
+                    yield Button("Coordinator", id="m-coordinator")
+                    yield Button("State/LFU", id="m-state")
                     yield Button("Metadata", id="m-metadata")
                 with Horizontal(classes="bar"):
-                    yield Input(placeholder="lookup: nome ou ObjectID", id="lookup-q")
+                    yield Input(placeholder="lookup: name or ObjectID", id="lookup-q")
                     yield Button("Lookup", id="m-lookup")
                     yield Switch(value=False, id="auto-m")
                     yield Label("auto (5 s)")
@@ -487,33 +487,33 @@ class ManagerScreen(Screen):
                     yield Select([], id="ev-sp", prompt="SP…")
                     yield Select([(c, c) for c in CATEGORIES], id="ev-cat", value="all", allow_blank=False)
                     yield Input(value="50", id="ev-n", restrict=r"\d*")
-                    yield Button("Eventos", id="m-events")
+                    yield Button("Events", id="m-events")
                 yield RichLog(id="log-metrics", wrap=True, markup=False)
-            with TabPane("Testes", id="t-tests"):
+            with TabPane("Tests", id="t-tests"):
                 with Horizontal(classes="bar"):
-                    yield Select([(s, s) for s in runner.scenarios()], id="scenario", prompt="cenário…")
-                    yield Button("Executar", id="t-run", variant="success")
-                    yield Button("Parar", id="t-stop", variant="error")
-                    yield Button("Mostrar relatório", id="t-report")
+                    yield Select([(s, s) for s in runner.scenarios()], id="scenario", prompt="scenario…")
+                    yield Button("Run", id="t-run", variant="success")
+                    yield Button("Stop", id="t-stop", variant="error")
+                    yield Button("Show report", id="t-report")
                 yield RichLog(id="log-tests", wrap=True, markup=False)
-            with TabPane("Comandos", id="t-exec"):
+            with TabPane("Commands", id="t-exec"):
                 with Horizontal(classes="bar"):
-                    yield Select([], id="host", prompt="máquina…")
-                    yield Input(placeholder="comando shell a rodar na máquina (via ssh)", id="exec-cmd")
-                    yield Button("Executar", id="x-run", variant="primary")
+                    yield Select([], id="host", prompt="machine…")
+                    yield Input(placeholder="shell command to run on the machine (via ssh)", id="exec-cmd")
+                    yield Button("Run", id="x-run", variant="primary")
                 yield RichLog(id="log-exec", wrap=True, markup=False)
             with TabPane("Logs", id="t-logs"):
                 with Horizontal(classes="bar"):
-                    yield Select([], id="log-proc", prompt="processo…")
-                    yield Button("Seguir", id="l-follow", variant="primary")
-                    yield Button("Parar", id="l-stop")
+                    yield Select([], id="log-proc", prompt="process…")
+                    yield Button("Follow", id="l-follow", variant="primary")
+                    yield Button("Stop", id="l-stop")
                 yield RichLog(id="log-follow", wrap=False, markup=False, max_lines=5000)
         yield Footer()
 
     async def on_mount(self) -> None:
-        self.title = "BitTorrent — Gerenciamento do cluster"
+        self.title = "BitTorrent — Cluster management"
         self.set_interval(5, self._auto_tick)
-        self.query_one("#cf-hosts", DataTable).add_columns("Apelido", "Alvo ssh", "ip", "dir", "sps", "clients", "sp_ports")
+        self.query_one("#cf-hosts", DataTable).add_columns("Alias", "ssh target", "ip", "dir", "sps", "clients", "sp_ports")
         self.load_form(confio.load(runner.CONF_FILE))
         self._saved_dump = confio.dump(self.conf)
         await self._load_topology()
@@ -528,7 +528,7 @@ class ManagerScreen(Screen):
         if rc != 0:
             self.query_one("#log-cluster", RichLog).write("\n".join(lines))
 
-    # --- configuração (cluster.conf) --------------------------------------------
+    # --- configuration (cluster.conf) --------------------------------------------
 
     def load_form(self, conf: confio.ClusterConf) -> None:
         self.conf = conf
@@ -552,9 +552,9 @@ class ManagerScreen(Screen):
 
     def _host_form(self, host: confio.Host | None, done) -> None:
         h = host or confio.Host("", "")
-        fields = [("Apelido", h.alias), ("Alvo (usuario@endereco ou local)", h.target)]
-        fields += [(k + " (opcional)", h.opts.get(k, "")) for k in confio.HOST_KEYS]
-        self.app.push_screen(FormModal("Máquina", fields), done)
+        fields = [("Alias", h.alias), ("Target (user@address or local)", h.target)]
+        fields += [(k + " (optional)", h.opts.get(k, "")) for k in confio.HOST_KEYS]
+        self.app.push_screen(FormModal("Machine", fields), done)
 
     def _host_from_values(self, v: list[str], old: confio.Host | None) -> confio.Host:
         return confio.Host(v[0], v[1], {k: val for k, val in zip(confio.HOST_KEYS, v[2:]) if val}, old.extra if old else "")
@@ -571,7 +571,7 @@ class ManagerScreen(Screen):
         table = self.query_one("#cf-hosts", DataTable)
         idx = table.cursor_row
         if not self.conf.hosts or not 0 <= idx < len(self.conf.hosts):
-            self.notify("Selecione uma máquina na tabela.", severity="warning")
+            self.notify("Select a machine in the table.", severity="warning")
             return
         old = self.conf.hosts[idx]
 
@@ -593,7 +593,7 @@ class ManagerScreen(Screen):
         conf = self.form_conf()
         errs = confio.check(conf)
         if errs:
-            log.write("✘ não salvo:\n" + "\n".join(f"  - {e}" for e in errs))
+            log.write("✘ not saved:\n" + "\n".join(f"  - {e}" for e in errs))
             return
         text = confio.dump(conf)
         with tempfile.TemporaryDirectory() as tmp:
@@ -601,22 +601,22 @@ class ManagerScreen(Screen):
             probe.write_text(text)
             rc, lines = await runner.capture(["list"], env={"CLUSTER_CONF": str(probe)})
         if rc != 0:
-            log.write("✘ o cluster.sh rejeitou a configuração (nada foi gravado):\n" + "\n".join(lines))
+            log.write("✘ cluster.sh rejected the configuration (nothing was written):\n" + "\n".join(lines))
             return
         if runner.CONF_FILE.exists():
             runner.CONF_FILE.with_suffix(".conf.bak").write_text(runner.CONF_FILE.read_text())
         runner.CONF_FILE.write_text(text)
         self.conf = conf
         self._saved_dump = text
-        log.write(f"✔ gravado em {runner.CONF_FILE} (backup em .conf.bak)\n" + "\n".join(lines))
-        log.write("Se o cluster já estiver de pé, derrube e suba de novo para aplicar.")
+        log.write(f"✔ written to {runner.CONF_FILE} (backup in .conf.bak)\n" + "\n".join(lines))
+        log.write("If the cluster is already running, stop it and start it again to apply.")
         await self._load_topology()
         self.run_worker(self.app.get_screen("client").reload_clients(), group="reload-clients")
 
     def _unsaved(self) -> bool:
         return confio.dump(self.form_conf()) != self._saved_dump
 
-    # --- execução -------------------------------------------------------------
+    # --- execution -------------------------------------------------------------
 
     def run_into(self, log_id: str, args: list[str], group: str | None = None) -> None:
         self.run_worker(self._job(log_id, args), group=group or log_id, exclusive=True)
@@ -625,7 +625,7 @@ class ManagerScreen(Screen):
         log = self.query_one(f"#{log_id}", RichLog)
         log.write(f"── $ cluster.sh {' '.join(shlex.quote(a) for a in args)}  [{time.strftime('%H:%M:%S')}]")
         rc = await runner.stream(args, log.write)
-        log.write(f"── fim (rc={rc})")
+        log.write(f"── end (rc={rc})")
 
     def _sel(self, sel_id: str) -> str | None:
         return blank_to_none(self.query_one(f"#{sel_id}", Select).value)
@@ -634,7 +634,7 @@ class ManagerScreen(Screen):
     def _pressed(self, event: Button.Pressed) -> None:
         bid = event.button.id or ""
         if bid in ("a-up", "a-upc", "a-deploy") and self._unsaved():
-            self.notify("Há alterações não salvas na aba Configuração. Salve antes de subir.", severity="warning")
+            self.notify("There are unsaved changes in the Configuration tab. Save before starting.", severity="warning")
             return
         if bid == "cf-add":
             self._cf_add()
@@ -646,10 +646,10 @@ class ManagerScreen(Screen):
             self.run_worker(self._cf_save(), group="cf-save", exclusive=True)
         elif bid == "cf-reload":
             self.load_form(confio.load(runner.CONF_FILE))
-            self.query_one("#log-conf", RichLog).write(f"recarregado de {runner.CONF_FILE}")
+            self.query_one("#log-conf", RichLog).write(f"reloaded from {runner.CONF_FILE}")
         elif bid == "cf-example":
             self.load_form(confio.load(runner.CONF_EXAMPLE))
-            self.query_one("#log-conf", RichLog).write("exemplo carregado no formulário (use Salvar para gravar)")
+            self.query_one("#log-conf", RichLog).write("example loaded into the form (use Save to write it)")
         elif bid in ACTIONS:
             log_id, args = ACTIONS[bid]
             if bid.startswith("m-"):
@@ -660,7 +660,7 @@ class ManagerScreen(Screen):
             if proc and op:
                 self.run_into("log-cluster", [op, proc])
             else:
-                self.notify("Escolha o processo e a operação.", severity="warning")
+                self.notify("Choose the process and the operation.", severity="warning")
         elif bid == "m-lookup":
             q = self.query_one("#lookup-q", Input).value.strip()
             if q:
@@ -673,29 +673,29 @@ class ManagerScreen(Screen):
                 n = self.query_one("#ev-n", Input).value or "50"
                 self.run_into("log-metrics", ["events", sp, self._sel("ev-cat") or "all", n])
             else:
-                self.notify("Escolha um SP.", severity="warning")
+                self.notify("Choose an SP.", severity="warning")
         elif bid == "t-run":
             sc = self._sel("scenario")
             if sc:
                 self.query_one("#log-tests", RichLog).clear()
                 self.run_into("log-tests", ["run", sc], group="tests")
             else:
-                self.notify("Escolha um cenário.", severity="warning")
+                self.notify("Choose a scenario.", severity="warning")
         elif bid == "t-stop":
             self.workers.cancel_group(self, "tests")
-            self.query_one("#log-tests", RichLog).write("── interrompido pelo usuário (o run.sh derruba o cluster ao sair)")
+            self.query_one("#log-tests", RichLog).write("── interrupted by the user (run.sh brings the cluster down on exit)")
         elif bid == "t-report":
             log = self.query_one("#log-tests", RichLog)
             if runner.REPORT_FILE.exists():
                 log.write(runner.REPORT_FILE.read_text())
             else:
-                log.write("Sem relatório em out/relatorio.md ainda.")
+                log.write("No report in out/report.md yet.")
         elif bid == "x-run":
             host, cmd = self._sel("host"), self.query_one("#exec-cmd", Input).value.strip()
             if host and cmd:
                 self.run_into("log-exec", ["exec", host, cmd])
             else:
-                self.notify("Escolha a máquina e digite o comando.", severity="warning")
+                self.notify("Choose the machine and type the command.", severity="warning")
         elif bid == "l-follow":
             p = self._sel("log-proc")
             if p:
@@ -712,7 +712,7 @@ class ManagerScreen(Screen):
 
     async def _follow(self, name: str) -> None:
         log = self.query_one("#log-follow", RichLog)
-        log.write(f"── seguindo {name} (Parar encerra)")
+        log.write(f"── following {name} (Stop ends it)")
         await runner.stream(["logs", name], log.write)
 
     def _auto_tick(self) -> None:
@@ -729,9 +729,9 @@ class ClusterApp(App):
     TITLE = "BitTorrent"
     SCREENS = {"client": ClientScreen, "manager": ManagerScreen}
     BINDINGS = [
-        Binding("f1", "show('client')", "Cliente"),
-        Binding("f2", "show('manager')", "Gerenciamento"),
-        Binding("ctrl+q", "quit", "Sair"),
+        Binding("f1", "show('client')", "Client"),
+        Binding("f2", "show('manager')", "Management"),
+        Binding("ctrl+q", "quit", "Quit"),
     ]
 
     def on_mount(self) -> None:

@@ -7,7 +7,7 @@
 
 /**
  * @file test_metadata.c
- * @brief Testes da hash table de metadata, sem socket.
+ * @brief Tests for the metadata hash table, without sockets.
  */
 
 static void fill_id(uint8_t id[METADATA_OBJECT_ID_SIZE], uint8_t seed) {
@@ -45,23 +45,23 @@ static void test_put_find_and_hashes(void) {
   uint8_t id[METADATA_OBJECT_ID_SIZE];
 
   metadata_table_init(table);
-  meta = make_meta(1, "arquivo.pdf", 4, 2);
-  expect(metadata_table_put(table, &meta) == 1, "insere registro");
+  meta = make_meta(1, "file.pdf", 4, 2);
+  expect(metadata_table_put(table, &meta) == 1, "inserts record");
   expect(table->count == 1, "count 1");
   fill_id(id, 1);
   found = metadata_table_find_id(table, id);
-  expect(found != NULL && found->version == 4, "primeira versao permanece");
-  expect(found != NULL && found->size == meta.size, "tamanho copiado");
-  expect(found != NULL && found->chunk_hashes != meta.chunk_hashes, "hashes sao uma copia");
+  expect(found != NULL && found->version == 4, "first version remains");
+  expect(found != NULL && found->size == meta.size, "size copied");
+  expect(found != NULL && found->chunk_hashes != meta.chunk_hashes, "hashes are a copy");
   expect(found != NULL && memcmp(found->chunk_hashes, meta.chunk_hashes, 2 * METADATA_CHUNK_HASH_SIZE) == 0,
-         "bytes dos hashes batem");
-  found = metadata_table_find_name(table, "arquivo.pdf");
-  expect(found != NULL && memcmp(found->object_id, id, METADATA_OBJECT_ID_SIZE) == 0, "busca por nome");
+         "hash bytes match");
+  found = metadata_table_find_name(table, "file.pdf");
+  expect(found != NULL && memcmp(found->object_id, id, METADATA_OBJECT_ID_SIZE) == 0, "lookup by name");
 
   metadata_release(&meta);
   metadata_table_clear(table);
-  expect(table->count == 0, "clear esvazia");
-  expect(metadata_table_find_name(table, "arquivo.pdf") == NULL, "nome some no clear");
+  expect(table->count == 0, "clear empties");
+  expect(metadata_table_find_name(table, "file.pdf") == NULL, "name gone after clear");
   free(table);
 }
 
@@ -76,16 +76,16 @@ static void test_update_increments_version(void) {
   first = make_meta(8, "a.pdf", 1, 1);
   second = make_meta(8, "b.pdf", 99, 1);
   second.chunk_hashes[0] = 0xAB;
-  expect(metadata_table_put(table, &first) == 1, "primeiro put");
-  expect(metadata_table_put(table, &second) == 1, "put da mesma chave");
-  expect(table->count == 1, "atualizacao nao duplica");
+  expect(metadata_table_put(table, &first) == 1, "first put");
+  expect(metadata_table_put(table, &second) == 1, "put of the same key");
+  expect(table->count == 1, "update does not duplicate");
   fill_id(id, 8);
   found = metadata_table_find_id(table, id);
-  expect(found != NULL && found->version == 2, "versao armazenada mais um");
-  expect(found != NULL && strcmp(found->filename, "b.pdf") == 0, "nome substituido");
-  expect(found != NULL && found->chunk_hashes[0] == 0xAB, "hash novo");
+  expect(found != NULL && found->version == 2, "stored version plus one");
+  expect(found != NULL && strcmp(found->filename, "b.pdf") == 0, "name replaced");
+  expect(found != NULL && found->chunk_hashes[0] == 0xAB, "new hash");
   found = metadata_table_find_name(table, "a.pdf");
-  expect(found == NULL, "nome antigo sai");
+  expect(found == NULL, "old name removed");
 
   metadata_release(&first);
   metadata_release(&second);
@@ -102,14 +102,14 @@ static void test_reject_invalid_and_full(void) {
 
   metadata_table_init(table);
   meta = make_meta(1, "ok.pdf", 0, 0);
-  expect(metadata_table_put(NULL, &meta) == 0, "tabela NULL");
-  expect(metadata_table_put(table, NULL) == 0, "registro NULL");
+  expect(metadata_table_put(NULL, &meta) == 0, "NULL table");
+  expect(metadata_table_put(table, NULL) == 0, "NULL record");
   memset(meta.object_id, 0, METADATA_OBJECT_ID_SIZE);
-  expect(metadata_table_put(table, &meta) == 0, "ObjectID zerado");
+  expect(metadata_table_put(table, &meta) == 0, "zeroed ObjectID");
   fill_id(meta.object_id, 1);
   meta.filename[0] = '\0';
-  expect(metadata_table_put(table, &meta) == 0, "nome vazio");
-  expect(table->count == 0, "rejeicao nao insere");
+  expect(metadata_table_put(table, &meta) == 0, "empty name");
+  expect(table->count == 0, "rejection does not insert");
 
   for (i = 0; i < METADATA_TABLE_MAX; i++) {
     file_metadata_t item = make_meta((uint8_t)i, "n.pdf", 0, 0);
@@ -120,29 +120,29 @@ static void test_reject_invalid_and_full(void) {
     }
     snprintf(item.filename, METADATA_FILENAME_MAX, "f%zu.pdf", i);
     if (!metadata_table_put(table, &item)) {
-      expect(0, "enche a tabela");
+      expect(0, "fills the table");
       metadata_release(&item);
       break;
     }
     metadata_release(&item);
   }
-  expect(table->count == METADATA_TABLE_MAX, "tabela no limite");
+  expect(table->count == METADATA_TABLE_MAX, "table at the limit");
 
   extra = make_meta(9, "extra.pdf", 0, 0);
   extra.object_id[0] = 0xFF;
   extra.object_id[1] = 0xFF;
   extra.object_id[2] = 0xFF;
-  expect(metadata_table_put(table, &extra) == 0, "insercao nova em tabela cheia falha");
-  expect(table->count == METADATA_TABLE_MAX, "count nao cresce");
+  expect(metadata_table_put(table, &extra) == 0, "new insert into full table fails");
+  expect(table->count == METADATA_TABLE_MAX, "count does not grow");
 
   fill_id(id, 0);
   id[0] = 0;
   id[1] = 0;
   id[2] = 1;
-  meta = make_meta(0, "atualizado.pdf", 7, 0);
+  meta = make_meta(0, "updated.pdf", 7, 0);
   memcpy(meta.object_id, id, METADATA_OBJECT_ID_SIZE);
-  expect(metadata_table_put(table, &meta) == 1, "atualizacao em tabela cheia sucede");
-  expect(metadata_table_find_id(table, id)->version == 1, "versao incrementada no limite");
+  expect(metadata_table_put(table, &meta) == 1, "update on full table succeeds");
+  expect(metadata_table_find_id(table, id)->version == 1, "version incremented at the limit");
 
   metadata_release(&meta);
   metadata_release(&extra);
@@ -178,49 +178,49 @@ static void test_delete_unlinks_bucket_chain(void) {
   uint8_t missing[METADATA_OBJECT_ID_SIZE];
 
   metadata_table_init(table);
-  /* Os seeds 0, 1 e 3 caem no mesmo balde do FNV-1a. A inserção nova entra na cabeça. */
-  tail = make_meta(0, "cauda.pdf", 1, 0);
-  mid = make_meta(1, "meio.pdf", 1, 2);
-  head = make_meta(3, "cabeca.pdf", 1, 0);
-  expect(metadata_table_put(table, &tail) == 1, "insere cauda");
-  expect(metadata_table_put(table, &mid) == 1, "insere meio");
-  expect(metadata_table_put(table, &head) == 1, "insere cabeca");
+  /* Seeds 0, 1 and 3 fall into the same FNV-1a bucket. A new insert goes at the head. */
+  tail = make_meta(0, "tail.pdf", 1, 0);
+  mid = make_meta(1, "mid.pdf", 1, 2);
+  head = make_meta(3, "head.pdf", 1, 0);
+  expect(metadata_table_put(table, &tail) == 1, "inserts tail");
+  expect(metadata_table_put(table, &mid) == 1, "inserts middle");
+  expect(metadata_table_put(table, &head) == 1, "inserts head");
 
   slot_tail = metadata_table_find_slot(table, tail.object_id);
   slot_mid = metadata_table_find_slot(table, mid.object_id);
   slot_head = metadata_table_find_slot(table, head.object_id);
-  expect(slot_tail >= 0 && slot_mid >= 0 && slot_head >= 0, "indices dos tres");
-  expect(slot_tail != slot_mid && slot_mid != slot_head, "indices distintos");
+  expect(slot_tail >= 0 && slot_mid >= 0 && slot_head >= 0, "indices of the three");
+  expect(slot_tail != slot_mid && slot_mid != slot_head, "distinct indices");
   expect(memcmp(table->slots[slot_mid].meta.object_id, mid.object_id, METADATA_OBJECT_ID_SIZE) == 0,
-         "indice aponta para o meio");
+         "index points to the middle");
   bucket = bucket_of_slot(table, slot_head);
   expect(bucket >= 0 && bucket_of_slot(table, slot_mid) == bucket && bucket_of_slot(table, slot_tail) == bucket,
-         "os tres dividem o balde");
-  expect(table->buckets[bucket] == slot_head, "o ultimo inserido e a cabeca");
+         "all three share the bucket");
+  expect(table->buckets[bucket] == slot_head, "last inserted is the head");
 
-  expect(metadata_table_delete(NULL, mid.object_id) == 0, "delete com tabela NULL");
-  expect(metadata_table_delete(table, NULL) == 0, "delete com chave NULL");
-  expect(metadata_table_find_slot(NULL, mid.object_id) == -1, "busca sem tabela");
+  expect(metadata_table_delete(NULL, mid.object_id) == 0, "delete with NULL table");
+  expect(metadata_table_delete(table, NULL) == 0, "delete with NULL key");
+  expect(metadata_table_find_slot(NULL, mid.object_id) == -1, "lookup without table");
   memset(missing, 0x5A, sizeof missing);
-  expect(metadata_table_delete(table, missing) == 0, "chave ausente");
-  expect(table->count == 3, "ausente nao mexe no count");
+  expect(metadata_table_delete(table, missing) == 0, "missing key");
+  expect(table->count == 3, "missing key leaves count alone");
 
-  expect(metadata_table_delete(table, mid.object_id) == 1, "remove o meio da lista");
-  expect(table->count == 2, "count apos o meio");
-  expect(table->slots[slot_mid].in_use == 0, "slot do meio livre");
-  expect(metadata_table_find_slot(table, mid.object_id) == -1, "meio nao se acha");
-  expect(metadata_table_find_id(table, head.object_id) != NULL, "cabeca permanece");
-  expect(metadata_table_find_id(table, tail.object_id) != NULL, "cauda permanece");
-  expect(table->slots[slot_head].next == slot_tail, "a cabeca passa a apontar para a cauda");
-  expect(bucket_of_slot(table, slot_mid) < 0, "meio saiu do balde");
+  expect(metadata_table_delete(table, mid.object_id) == 1, "removes the middle of the list");
+  expect(table->count == 2, "count after the middle");
+  expect(table->slots[slot_mid].in_use == 0, "middle slot free");
+  expect(metadata_table_find_slot(table, mid.object_id) == -1, "middle not found");
+  expect(metadata_table_find_id(table, head.object_id) != NULL, "head remains");
+  expect(metadata_table_find_id(table, tail.object_id) != NULL, "tail remains");
+  expect(table->slots[slot_head].next == slot_tail, "head now points to the tail");
+  expect(bucket_of_slot(table, slot_mid) < 0, "middle left the bucket");
 
-  expect(metadata_table_delete(table, head.object_id) == 1, "remove a cabeca");
-  expect(table->buckets[bucket] == slot_tail, "a cauda vira a cabeca");
-  expect(metadata_table_find_id(table, tail.object_id) != NULL, "cauda ainda la");
-  expect(metadata_table_delete(table, tail.object_id) == 1, "remove a cauda");
-  expect(table->count == 0, "tabela vazia");
-  expect(table->buckets[bucket] == -1, "cabeca do balde vazia");
-  expect(metadata_table_delete(table, tail.object_id) == 0, "segunda remocao");
+  expect(metadata_table_delete(table, head.object_id) == 1, "removes the head");
+  expect(table->buckets[bucket] == slot_tail, "tail becomes the head");
+  expect(metadata_table_find_id(table, tail.object_id) != NULL, "tail still there");
+  expect(metadata_table_delete(table, tail.object_id) == 1, "removes the tail");
+  expect(table->count == 0, "table empty");
+  expect(table->buckets[bucket] == -1, "bucket head empty");
+  expect(metadata_table_delete(table, tail.object_id) == 0, "second removal");
 
   metadata_release(&head);
   metadata_release(&mid);
@@ -236,13 +236,13 @@ static void test_two_names_same_label(void) {
   const file_metadata_t *found;
 
   metadata_table_init(table);
-  a = make_meta(1, "igual.pdf", 0, 0);
-  b = make_meta(2, "igual.pdf", 0, 0);
-  expect(metadata_table_put(table, &a) == 1, "primeiro nome");
-  expect(metadata_table_put(table, &b) == 1, "segundo nome igual");
-  found = metadata_table_find_name(table, "igual.pdf");
+  a = make_meta(1, "same.pdf", 0, 0);
+  b = make_meta(2, "same.pdf", 0, 0);
+  expect(metadata_table_put(table, &a) == 1, "first name");
+  expect(metadata_table_put(table, &b) == 1, "second equal name");
+  found = metadata_table_find_name(table, "same.pdf");
   expect(found != NULL && memcmp(found->object_id, a.object_id, METADATA_OBJECT_ID_SIZE) == 0,
-         "o primeiro slot com o nome prevalece");
+         "the first slot with the name wins");
 
   metadata_release(&a);
   metadata_release(&b);

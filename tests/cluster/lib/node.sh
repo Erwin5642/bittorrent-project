@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Ciclo de vida dos Super Peers e o espelho de log. Cada processo remoto escreve
-# em run/<nome>/proc.log; um processo local por host lê todos esses logs de uma vez
-# (ssh tail -F), carimba cada linha com o relógio desta máquina e grava em
-# logs/<nome>.<vida>.log. logs/<nome>.log aponta para a vida mais recente.
+# Super Peer lifecycle and the log mirror. Each remote process writes to
+# run/<name>/proc.log; one local process per host reads all those logs at once
+# (ssh tail -F), stamps each line with this machine's clock and writes it to
+# logs/<name>.<life>.log. logs/<name>.log points to the most recent life.
 
-# Algumas locales usam vírgula como separador decimal; o EPOCHREALTIME e o awk herdam isso.
+# Some locales use a comma as the decimal separator; EPOCHREALTIME and awk inherit that.
 export LC_NUMERIC=C
 
 CLUSTER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,7 +16,7 @@ mkdir -p "$LOGS" "$OUT" "$STATE" "$SYNC_DIR"
 
 say() { printf '%s [cluster] %s\n' "$(date +%H:%M:%S.%3N)" "$*"; }
 
-# Caminho absoluto do projeto no host (cria o diretório se preciso). Fica em cache.
+# Absolute path of the project on the host (creates the directory if needed). Cached.
 host_abs() {
     local h="$1" f="$STATE/abs.$1" abs
     if [[ -s "$f" ]]; then
@@ -25,14 +25,14 @@ host_abs() {
     fi
     abs="$(rexec "$h" "mkdir -p \"$(host_dir_expr "$h")\" && cd \"$(host_dir_expr "$h")\" && pwd")" || return 1
     if [[ "$abs" != /* ]]; then
-        echo "host_abs: não consegui resolver o diretório do projeto em $h (saída: '$abs')" >&2
+        echo "host_abs: could not resolve the project directory on $h (output: '$abs')" >&2
         return 1
     fi
     printf '%s' "$abs" >"$f"
     printf '%s' "$abs"
 }
 
-# Roda remote.sh no host. Os argumentos são citados para a shell remota.
+# Runs remote.sh on the host. Arguments are quoted for the remote shell.
 rrun() {
     local h="$1" abs
     shift
@@ -47,9 +47,9 @@ rrun_stream() {
     rexec_stream "$h" "bash '$abs/run/remote.sh' '$abs/run' $(printf '%q ' "$@")"
 }
 
-# --- preparo ------------------------------------------------------------
+# --- setup ------------------------------------------------------------
 
-# Gera roster e .conf dos clientes e os envia (com remote.sh) para run/ de cada host.
+# Generates the roster and the clients' .conf files and sends them (with remote.sh) to each host's run/.
 prepare_host() {
     local h="$1" stage="$OUT/stage/$1" c abs
     abs="$(host_abs "$h")" || return 1
@@ -65,17 +65,17 @@ prepare_host() {
     push_tree "$h" "$stage" "$abs/run"
 }
 
-# Cria os arquivos de teste e os envia para run/files de cada host.
+# Creates the test files and sends them to each host's run/files.
 make_fixtures() {
     local dir="$OUT/files" l
     mkdir -p "$dir"
     for l in a b c d e; do
         {
-            printf 'Documento %s\nLinha repetida para testar compressão.\n%.0s' "$l" {1..500}
-        } >"$dir/documento_${l}.pdf"
+            printf 'Document %s\nRepeated line to test compression.\n%.0s' "$l" {1..500}
+        } >"$dir/document_${l}.pdf"
     done
-    # 9 MiB: três chunks de 4 MiB.
-    [[ -s "$dir/documento_big.pdf" ]] || head -c $((9 * 1024 * 1024)) /dev/urandom >"$dir/documento_big.pdf"
+    # 9 MiB: three 4 MiB chunks.
+    [[ -s "$dir/document_big.pdf" ]] || head -c $((9 * 1024 * 1024)) /dev/urandom >"$dir/document_big.pdf"
 }
 
 push_fixtures() {
@@ -84,7 +84,7 @@ push_fixtures() {
     push_tree "$h" "$OUT/files" "$abs/run/files"
 }
 
-# --- espelho de log -----------------------------------------------------
+# --- log mirror -----------------------------------------------------
 
 mirror_pidfile() { printf '%s/mirror.%s.pid' "$STATE" "$1"; }
 
@@ -96,7 +96,7 @@ mirror_alive() {
     kill -0 "$pid" 2>/dev/null
 }
 
-# Lê a saída de `tail -v -n +1 -F` e distribui por processo, com carimbo local.
+# Reads the output of `tail -v -n +1 -F` and splits it per process, with a local timestamp.
 mirror_demux() {
     local name="" line path life file tok t secs ms blank=0
     local -A cur=()
@@ -107,7 +107,7 @@ mirror_demux() {
             path="${path% <==}"
             name="${path%/proc.log}"
             name="${name##*/}"
-            blank=0 # a linha em branco antes do cabeçalho é do tail, não do programa
+            blank=0 # the blank line before the header comes from tail, not from the program
             continue
         fi
         [[ -n "$name" ]] || continue
@@ -148,7 +148,7 @@ _stamp() {
     printf '%(%H:%M:%S)T.%s' "${t%.*}" "${ms:0:3}"
 }
 
-# Corpo do processo de espelho (rodado em segundo plano por mirror_start).
+# Body of the mirror process (run in the background by mirror_start).
 mirror_run() {
     local h="$1" names
     mapfile -t names < <(procs_on_host "$h")
@@ -157,14 +157,14 @@ mirror_run() {
 
 mirror_start() {
     local h="$1" names pid
-    # Vários nós do mesmo host sobem em paralelo e cada um pede o espelho; sem o lock
-    # nasceriam espelhos duplicados, cada um regravando os logs.
+    # Several nodes on the same host start in parallel and each requests the mirror; without the lock
+    # duplicate mirrors would be created, each rewriting the logs.
     (
         flock 9
         mirror_alive "$h" && exit 0
         mapfile -t names < <(procs_on_host "$h")
         rrun "$h" touch "${names[@]}" || exit 1
-        # setsid: o espelho continua depois que este comando do cluster.sh termina.
+        # setsid: the mirror keeps running after this cluster.sh command exits.
         setsid bash "$CLUSTER_DIR/cluster.sh" _mirror "$h" >/dev/null 2>&1 9>&- &
         printf '%s' "$!" >"$(mirror_pidfile "$h")"
     ) 9>"$STATE/mirror.$h.lock"
@@ -179,7 +179,7 @@ mirror_stop() {
     rm -f "$f"
 }
 
-# Espera os logs locais de $@ alcançarem o que os processos já escreveram.
+# Waits for the local logs of $@ to catch up with what the processes have already written.
 mirror_sync() {
     local tok name h deadline missing
     local -A by_host=()
@@ -205,7 +205,7 @@ mirror_sync() {
         sleep 0.1
     done
     rm -f "$SYNC_DIR/$tok".*
-    echo "mirror_sync: o espelho de log não alcançou ($*)" >&2
+    echo "mirror_sync: the log mirror did not catch up ($*)" >&2
     return 1
 }
 
@@ -230,7 +230,7 @@ node_kill() {
 
 node_alive() { rrun "${NODE_HOST[$1]}" alive "$1" >/dev/null; }
 
-# Roda `bin/client --cmd state` no host do nó (cliente de um comando só) e imprime a saída.
+# Runs `bin/client --cmd state` on the node's host (a one-command client) and prints the output.
 node_state_text() {
     local name="$1" h abs
     h="${NODE_HOST[$name]}"
@@ -238,7 +238,7 @@ node_state_text() {
     REXEC_TIMEOUT=20 rexec "$h" "'$abs/bin/client' --cmd state --host '$(node_ip "$name")' --port ${NODE_PORT[$name]}"
 }
 
-# Zera o estado de uma execução anterior e prepara os hosts. Não sobe nada.
+# Resets the state of a previous run and prepares the hosts. Starts nothing.
 cluster_reset() {
     local h name
     for h in "${HOST_LIST[@]}"; do mirror_stop "$h"; done
@@ -251,16 +251,16 @@ cluster_reset() {
     done
 }
 
-# Sobe os Super Peers dados (padrão: todos). O primeiro da lista sobe antes dos
-# outros, que o roster usa como bootstrap.
+# Starts the given Super Peers (default: all). The first in the list starts before the
+# others, since the roster uses it as bootstrap.
 nodes_up() {
     local -a names=("$@") rest=()
     local first n
     [[ ${#names[@]} -gt 0 ]] || names=("${NODE_LIST[@]}")
     first="${names[0]}"
-    # espelhos de todos os hosts antes de subir qualquer nó, em série
+    # mirrors of all hosts before starting any node, in sequence
     for n in "${names[@]}"; do mirror_start "${NODE_HOST[$n]}" || return 1; done
-    say "subindo $first (bootstrap)"
+    say "starting $first (bootstrap)"
     node_start "$first" >/dev/null || return 1
     for n in "${names[@]:1}"; do rest+=("$n"); done
     local -a pids=()
@@ -271,20 +271,20 @@ nodes_up() {
     local rc=0 p
     for p in "${pids[@]}"; do wait "$p" || rc=1; done
     [[ $rc -eq 0 ]] || return 1
-    # O log espelhado de cada nó só existe depois que o espelho leu o marcador de vida.
+    # Each node's mirrored log only exists after the mirror has read the life marker.
     local end=$((SECONDS + 20))
     for n in "${names[@]}"; do
         until [[ -e "$(node_log "$n")" ]]; do
-            ((SECONDS < end)) || { echo "log de $n não apareceu (espelho parado?)" >&2; return 1; }
+            ((SECONDS < end)) || { echo "log of $n did not appear (mirror stopped?)" >&2; return 1; }
             sleep 0.2
         done
     done
-    say "${#names[@]} Super Peer(s) no ar"
+    say "${#names[@]} Super Peer(s) up"
 }
 
 nodes_status() {
     local h name line
-    printf '%-8s %-6s %-21s %-6s %s\n' NOME HOST ENDERECO ESTADO VIDA
+    printf '%-8s %-6s %-21s %-6s %s\n' NAME HOST ADDRESS STATE LIFE
     for h in "${HOST_LIST[@]}"; do
         local -a names
         mapfile -t names < <(nodes_on_host "$h")

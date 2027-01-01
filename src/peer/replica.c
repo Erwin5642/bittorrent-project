@@ -1,7 +1,7 @@
 /*
- * replica.c — onde ficam os chunks de um ObjectID (CP5, Aluno 1).
- * Dono no anel + sucessores, até REPLICATION_FACTOR nós, descobertos com as
- * RPCs do Chord que o Super Peer já serve (FIND_SUCCESSOR e GET_SUCCESSORS).
+ * replica.c — where the chunks of an ObjectID live (CP5).
+ * Ring owner + successors, up to REPLICATION_FACTOR nodes, discovered with the
+ * Chord RPCs the Super Peer already serves (FIND_SUCCESSOR and GET_SUCCESSORS).
  */
 #include "../../include/peer/replica.h"
 #include "../../include/common/network.h"
@@ -22,7 +22,7 @@ void replica_set_timeout(int fd, int seconds) {
 	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
 }
 
-/* Acrescenta host:port se couber e ainda não estiver na lista. */
+/* Appends host:port if there is room and it is not already in the list. */
 static void push_unique(replica_endpoint_t *out, size_t cap, size_t *n, const char *host,
                         uint16_t port) {
 	size_t i;
@@ -64,7 +64,7 @@ size_t replica_merge(const chord_peer_t *owner, const chord_peer_t *succ, unsign
 	return n;
 }
 
-/* Uma RPC de pedido e resposta do mesmo tipo, com timeout. 1 se veio a resposta. */
+/* A request/reply RPC of the same type, with timeout. 1 if the reply arrived. */
 static int ring_rpc(const char *host, uint16_t port, const node_id_t *self, uint16_t type,
                     const uint8_t *payload, uint32_t len, uint8_t *reply, uint32_t reply_cap,
                     uint32_t *reply_len) {

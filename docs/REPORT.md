@@ -1,6 +1,6 @@
 # Technical Report
 
-A short account of what was built and how it was verified. The original course specification (in Portuguese) is in [`specification.pdf`](specification.pdf).
+A short account of what was built and how it was verified. The original course specification is in [`specification.pdf`](specification.pdf).
 
 ## 1. What was built
 

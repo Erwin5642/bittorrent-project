@@ -1,8 +1,8 @@
 /*
- * file_pipeline.c — fragmentação de arquivo do CP2 (Aluno 1).
- * Calcula o ObjectID (SHA-256 do arquivo) e o SHA-256 de cada chunk de 4 MB,
- * sobre os bytes originais, antes de qualquer compressão (contrato C2).
- * Reusa o wrapper sha256() de node.c; não adiciona dependência de cripto.
+ * file_pipeline.c — file chunking for CP2.
+ * Computes the ObjectID (SHA-256 of the file) and the SHA-256 of each 4 MB chunk,
+ * over the original bytes, before any compression (contract C2).
+ * Reuses the sha256() wrapper from node.c; adds no crypto dependency.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -30,14 +30,14 @@ int fragment_buffer(const uint8_t *data, size_t len, file_fragmentation_t *out) 
 	memset(out, 0, sizeof *out);
 	out->size = (uint64_t)len;
 
-	/* ObjectID = SHA-256 do arquivo inteiro. */
+	/* ObjectID = SHA-256 of the whole file. */
 	if (!sha256(data, len, out->object_id))
 		return 0;
 
 	count = file_chunk_count((uint64_t)len);
 	out->chunk_count = count;
 	if (count == 0)
-		return 1; /* arquivo vazio: sem cauda de hashes */
+		return 1; /* empty file: no hash tail */
 
 	out->chunk_hashes = malloc((size_t)count * NODE_ID_SIZE);
 	if (!out->chunk_hashes) {
@@ -45,7 +45,7 @@ int fragment_buffer(const uint8_t *data, size_t len, file_fragmentation_t *out) 
 		return 0;
 	}
 
-	/* Hash de cada chunk sobre os bytes originais; o último pode ser menor. */
+	/* Hash of each chunk over the original bytes; the last one may be smaller. */
 	for (i = 0; i < count; i++) {
 		size_t off = (size_t)i * CHUNK_SIZE;
 		size_t clen = len - off < CHUNK_SIZE ? len - off : CHUNK_SIZE;

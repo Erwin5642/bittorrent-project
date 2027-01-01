@@ -5,27 +5,27 @@
 
 /**
  * @file session.h
- * @brief Quebra de linhas de comando do cliente em modo sessão (`--interactive` e `--batch`).
+ * @brief Splitting of client command lines in session mode (`--interactive` and `--batch`).
  */
 
-/** Teto de tokens aceitos numa linha de comando da sessão. */
+/** Ceiling on tokens accepted in a session command line. */
 #define SESSION_ARGV_MAX 32
 
-/** Tamanho máximo de uma linha de comando da sessão, incluindo o NUL. */
+/** Maximum length of a session command line, including the NUL. */
 #define SESSION_LINE_MAX 2048
 
 /**
- * @brief Divide @p line em tokens separados por espaço ou tab, sem alocar.
+ * @brief Splits @p line into tokens separated by space or tab, without allocating.
  *
- * Aspas duplas agrupam um token com espaços (`upload "meu arquivo.pdf"`); as
- * aspas não entram no token. Não há escape com barra invertida. O fim da linha
- * (`\n` ou `\r\n`) é descartado. Um token vazio entre aspas (`""`) é válido.
+ * Double quotes group a token containing spaces (`upload "my file.pdf"`); the
+ * quotes are not part of the token. There is no backslash escaping. The end of
+ * line (`\n` or `\r\n`) is discarded. An empty quoted token (`""`) is valid.
  *
- * @param line Linha editada no lugar: os separadores viram NUL e @p argv aponta para dentro dela.
- * @param argv Destino dos ponteiros; o caller aloca @p cap posições.
- * @param cap Capacidade de @p argv.
- * @return Quantidade de tokens, 0 para linha vazia ou só de comentário (`#`),
- *         ou -1 se houver aspa sem fechar ou mais de @p cap tokens.
+ * @param line Line edited in place: separators become NUL and @p argv points into it.
+ * @param argv Destination for the pointers; the caller allocates @p cap slots.
+ * @param cap Capacity of @p argv.
+ * @return Number of tokens, 0 for an empty or comment-only (`#`) line,
+ *         or -1 if there is an unclosed quote or more than @p cap tokens.
  */
 int session_split(char *line, char **argv, size_t cap);
 

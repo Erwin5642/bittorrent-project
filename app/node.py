@@ -1,6 +1,6 @@
-"""Back-end do app: configuração, registro no rendezvous e processos do Super Peer e do cliente.
+"""App back end: configuration, rendezvous registration, and the Super Peer and client processes.
 
-Cada máquina roda exatamente um Super Peer e um cliente, ambos filhos deste processo.
+Each machine runs exactly one Super Peer and one client, both children of this process.
 """
 
 from __future__ import annotations
@@ -25,8 +25,8 @@ DATA = Path(os.environ.get("BT_DATA_DIR", APP_DIR / "data"))
 SP_DIR = DATA / "superpeer"
 CLIENT_DIR = DATA / "client"
 CONFIG_FILE = DATA / "config.json"
-UPLOAD_DIR = CLIENT_DIR / "uploads"   # zips temporários de uploads de pasta
-ZIP_NAME_MAX = 200                    # o metadado aceita 256 caracteres no nome
+UPLOAD_DIR = CLIENT_DIR / "uploads"   # temporary zips for folder uploads
+ZIP_NAME_MAX = 200                    # the metadata accepts 256 characters in the name
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _DONE = re.compile(r"^\[done (\d+) rc=(-?\d+)\]$")
@@ -35,11 +35,11 @@ _ADDR = re.compile(r"^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})$")
 
 @dataclass
 class Config:
-    rendezvous: str = ""        # host:porta; vazio = não registra (Super Peer isolado)
-    sp_port: int = 5100         # porta de escuta do Super Peer
-    client_port: int = 9000     # identidade do cliente (ele não escuta)
-    punch_port: int = 5200      # porta local do túnel (hole punching e conversa com o rendezvous)
-    announce_ip: str = ""       # vazio = o IP que o rendezvous enxerga (ou o IP local sem rendezvous)
+    rendezvous: str = ""        # host:port; empty = no registration (standalone Super Peer)
+    sp_port: int = 5100         # Super Peer listening port
+    client_port: int = 9000     # client identity (it does not listen)
+    punch_port: int = 5200      # local tunnel port (hole punching and rendezvous communication)
+    announce_ip: str = ""       # empty = the IP the rendezvous sees (or the local IP without a rendezvous)
 
     @classmethod
     def load(cls) -> "Config":
@@ -55,16 +55,16 @@ class Config:
     def errors(self) -> list[str]:
         errs = []
         if self.rendezvous and not re.match(r"^[^\s:]+:\d{1,5}$", self.rendezvous):
-            errs.append("Rendezvous deve ser host:porta (ex.: 192.168.0.10:7000).")
-        for name, p in (("porta do Super Peer", self.sp_port), ("porta do cliente", self.client_port)):
+            errs.append("Rendezvous must be host:port (e.g. 192.168.0.10:7000).")
+        for name, p in (("Super Peer port", self.sp_port), ("client port", self.client_port)):
             if not 1 <= p <= 65535:
-                errs.append(f"{name} fora de 1–65535.")
+                errs.append(f"{name} out of range 1–65535.")
         if not 1 <= self.punch_port <= 65535:
-            errs.append("porta do túnel fora de 1–65535.")
+            errs.append("tunnel port out of range 1–65535.")
         if len({self.sp_port, self.client_port, self.punch_port}) < 3:
-            errs.append("As portas do Super Peer, do cliente e do túnel precisam ser diferentes.")
+            errs.append("The Super Peer, client and tunnel ports must be different.")
         if self.announce_ip and not re.match(r"^\d{1,3}(\.\d{1,3}){3}$", self.announce_ip):
-            errs.append("IP anunciado inválido.")
+            errs.append("Invalid announced IP.")
         return errs
 
 
@@ -73,7 +73,7 @@ def clean(line: str) -> str:
 
 
 def local_ip() -> str:
-    """IP da interface de saída (sem enviar pacote nenhum)."""
+    """IP of the outgoing interface (no packet is sent)."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect(("192.0.2.1", 9))
@@ -90,15 +90,15 @@ def local_ip() -> str:
 @dataclass
 class Registration:
     ok: bool
-    public: str = ""            # ip:porta como o servidor nos vê
-    peers: list[str] = None     # outros Super Peers (ip:porta)
+    public: str = ""            # ip:port as the server sees us
+    peers: list[str] = None     # other Super Peers (ip:port)
     message: str = ""
 
     def __post_init__(self) -> None:
         self.peers = self.peers or []
 
 
-RDV_TIMEOUT = 8.0   # o /dev/tcp do bash não tem prazo de conexão; sem isto, um rendezvous fora do ar trava o app
+RDV_TIMEOUT = 8.0   # bash /dev/tcp has no connect timeout; without this, an unreachable rendezvous hangs the app
 
 
 async def rdv(server: str, *args: str, timeout: float = RDV_TIMEOUT) -> tuple[int, list[str]]:
@@ -115,14 +115,14 @@ async def rdv(server: str, *args: str, timeout: float = RDV_TIMEOUT) -> tuple[in
         except ProcessLookupError:
             pass
         await proc.wait()
-        return 3, [f"ERR sem resposta de {server} em {timeout:.0f} s"]
+        return 3, [f"ERR no response from {server} within {timeout:.0f} s"]
     return proc.returncode or 0, [clean(l) for l in out.decode(errors="replace").splitlines()]
 
 
 async def register(cfg: Config) -> Registration:
-    """Registra a intenção de criar o Super Peer e lê o bootstrap devolvido."""
+    """Registers the intent to create the Super Peer and reads the returned bootstrap."""
     if not cfg.rendezvous:
-        return Registration(False, message="rendezvous não configurado; subindo como Super Peer isolado")
+        return Registration(False, message="rendezvous not configured; starting as a standalone Super Peer")
     args = ["register", str(cfg.sp_port)] + ([cfg.announce_ip] if cfg.announce_ip else [])
     rc, lines = await rdv(cfg.rendezvous, *args)
     if rc != 0:
@@ -135,13 +135,13 @@ async def register(cfg: Config) -> Registration:
         elif kind == "PEER" and _ADDR.match(val):
             reg.peers.append(val)
     if not reg.public:
-        return Registration(False, message="resposta inesperada do rendezvous: " + " | ".join(lines))
+        return Registration(False, message="unexpected rendezvous response: " + " | ".join(lines))
     return reg
 
 
 async def unregister(cfg: Config) -> None:
     if cfg.rendezvous:
-        # cortesia ao servidor: não vale esperar muito por ele na saída
+        # courtesy to the server: not worth waiting long for it on exit
         await rdv(cfg.rendezvous, "unregister", str(cfg.sp_port), *([cfg.announce_ip] if cfg.announce_ip else []),
                   timeout=4.0)
 
@@ -152,29 +152,29 @@ async def unregister(cfg: Config) -> None:
 
 
 def write_confs(cfg: Config, ip: str, peers: list[str]) -> tuple[Path, Path]:
-    """Escreve sp.conf (com bootstrap só se houver outros Super Peers) e peer.conf."""
+    """Writes sp.conf (with bootstrap only if there are other Super Peers) and peer.conf."""
     SP_DIR.mkdir(parents=True, exist_ok=True)
     CLIENT_DIR.mkdir(parents=True, exist_ok=True)
-    sp = ["# Gerado pelo app. Não edite.", f"ip={ip}", f"port={cfg.sp_port}", "type=superpeer"]
+    sp = ["# Generated by the app. Do not edit.", f"ip={ip}", f"port={cfg.sp_port}", "type=superpeer"]
     if peers:
         sp.append("bootstrap=" + ",".join(peers))
     sp_conf = SP_DIR / "sp.conf"
     sp_conf.write_text("\n".join(sp) + "\n")
     peer_conf = CLIENT_DIR / "peer.conf"
     peer_conf.write_text(
-        "\n".join(["# Gerado pelo app. Não edite.", f"ip={ip}", f"port={cfg.client_port}", "type=peer",
+        "\n".join(["# Generated by the app. Do not edit.", f"ip={ip}", f"port={cfg.client_port}", "type=peer",
                    f"bootstrap=127.0.0.1:{cfg.sp_port}"]) + "\n"
     )
     return sp_conf, peer_conf
 
 
 # ---------------------------------------------------------------------------
-# Processos
+# Processes
 # ---------------------------------------------------------------------------
 
 
 class SuperPeerProc:
-    """O Super Peer desta máquina; saída em data/superpeer/proc.log."""
+    """This machine's Super Peer; output goes to data/superpeer/proc.log."""
 
     def __init__(self) -> None:
         self.proc: asyncio.subprocess.Process | None = None
@@ -188,15 +188,15 @@ class SuperPeerProc:
         return SP_DIR / "proc.log"
 
     async def start(self, conf: Path) -> str | None:
-        """Devolve uma mensagem de erro, ou None se subiu."""
+        """Returns an error message, or None if it started."""
         if self.alive:
-            return "já está rodando"
+            return "already running"
         exe = BIN_DIR / "superpeer"
         if not exe.exists():
-            return f"{exe} não existe; rode `make` na raiz do projeto"
+            return f"{exe} does not exist; run `make` at the project root"
         SP_DIR.mkdir(parents=True, exist_ok=True)
         log = open(self.log_path, "ab")
-        log.write(b"### nova vida\n")
+        log.write(b"### new run\n")
         self.proc = await asyncio.create_subprocess_exec(
             "stdbuf", "-oL", "-eL", str(exe), "--config", str(conf),
             stdin=asyncio.subprocess.DEVNULL, stdout=log, stderr=log, cwd=str(SP_DIR), start_new_session=True,
@@ -204,7 +204,7 @@ class SuperPeerProc:
         log.close()
         await asyncio.sleep(0.5)
         if not self.alive:
-            return f"o Super Peer morreu ao subir (ver {self.log_path})"
+            return f"the Super Peer died on startup (see {self.log_path})"
         return None
 
     async def stop(self) -> None:
@@ -221,7 +221,7 @@ class SuperPeerProc:
 
 
 class ClientSession:
-    """`bin/client --interactive`: manda um comando e espera o marcador `[done N rc=R]`."""
+    """`bin/client --interactive`: sends a command and waits for the `[done N rc=R]` marker."""
 
     def __init__(self) -> None:
         self.proc: asyncio.subprocess.Process | None = None
@@ -237,10 +237,10 @@ class ClientSession:
 
     async def start(self, conf: Path) -> str | None:
         if self.alive:
-            return "já está rodando"
+            return "already running"
         exe = BIN_DIR / "client"
         if not exe.exists():
-            return f"{exe} não existe; rode `make` na raiz do projeto"
+            return f"{exe} does not exist; run `make` at the project root"
         CLIENT_DIR.mkdir(parents=True, exist_ok=True)
         self._lines = asyncio.Queue()
         self._seq = 0
@@ -255,12 +255,12 @@ class ClientSession:
             while True:
                 line = await asyncio.wait_for(self._lines.get(), 5)
                 if line is None:
-                    return "o cliente fechou ao subir"
+                    return "the client exited on startup"
                 if line == "[ready]":
                     self.ready = True
                     return None
         except asyncio.TimeoutError:
-            return "o cliente não ficou pronto em 5 s"
+            return "the client was not ready within 5 s"
 
     async def _read(self) -> None:
         assert self.proc and self.proc.stdout
@@ -272,10 +272,10 @@ class ClientSession:
             await self._lines.put(clean(raw.decode(errors="replace")))
 
     async def run(self, command: str, on_line: Callable[[str], None] | None = None, timeout: float = 120) -> tuple[int, list[str]]:
-        """Executa um comando do cliente. Devolve (rc, linhas de saída)."""
+        """Runs a client command. Returns (rc, output lines)."""
         async with self._lock:
             if not self.alive or not self.ready or self.proc is None or self.proc.stdin is None:
-                return 1, ["cliente não está rodando"]
+                return 1, ["client is not running"]
             self._seq += 1
             seq = self._seq
             self.proc.stdin.write((command + "\n").encode())
@@ -285,7 +285,7 @@ class ClientSession:
                 while True:
                     line = await asyncio.wait_for(self._lines.get(), timeout)
                     if line is None:
-                        return 1, out + ["[o cliente encerrou]"]
+                        return 1, out + ["[the client exited]"]
                     m = _DONE.match(line)
                     if m and int(m.group(1)) == seq:
                         return int(m.group(2)), out
@@ -293,7 +293,7 @@ class ClientSession:
                     if on_line:
                         on_line(line)
             except asyncio.TimeoutError:
-                return 124, out + [f"[sem resposta em {timeout:.0f} s]"]
+                return 124, out + [f"[no response within {timeout:.0f} s]"]
 
     async def stop(self) -> None:
         if self.proc and self.proc.returncode is None:
@@ -314,10 +314,10 @@ class ClientSession:
 
 
 async def sp_state(cfg: Config) -> tuple[int, list[str]]:
-    """Estado ao vivo do Super Peer local (`bin/client --cmd state`)."""
+    """Live state of the local Super Peer (`bin/client --cmd state`)."""
     exe = BIN_DIR / "client"
     if not exe.exists():
-        return 1, [f"{exe} não existe"]
+        return 1, [f"{exe} does not exist"]
     CLIENT_DIR.mkdir(parents=True, exist_ok=True)
     proc = await asyncio.create_subprocess_exec(
         str(exe), "--cmd", "state", "--host", "127.0.0.1", "--port", str(cfg.sp_port),
@@ -328,7 +328,7 @@ async def sp_state(cfg: Config) -> tuple[int, list[str]]:
         out, _ = await asyncio.wait_for(proc.communicate(), 20)
     except asyncio.TimeoutError:
         proc.kill()
-        return 124, ["sem resposta em 20 s"]
+        return 124, ["no response within 20 s"]
     return proc.returncode or 0, [clean(l) for l in out.decode(errors="replace").splitlines()]
 
 
@@ -356,22 +356,22 @@ def parse_metrics(lines: list[str]) -> list[tuple[str, str]]:
 
 
 # ---------------------------------------------------------------------------
-# Comandos do cliente e upload de pastas
+# Client commands and folder uploads
 # ---------------------------------------------------------------------------
 
 
 def session_quote(arg: str) -> str:
-    """Cita um argumento para a sessão do cliente, que só entende aspas duplas (sem escape)."""
+    """Quotes an argument for the client session, which only understands double quotes (no escaping)."""
     if arg and not any(c.isspace() for c in arg) and '"' not in arg and not arg.startswith("#"):
         return arg
     if '"' in arg or "\n" in arg or "\r" in arg:
-        raise ValueError(f"o argumento não pode conter aspas duplas nem quebra de linha: {arg!r}")
+        raise ValueError(f"the argument cannot contain double quotes or line breaks: {arg!r}")
     return f'"{arg}"'
 
 
 def safe_zip_name(dirname: str) -> str:
-    """`<pasta>.zip` sem aspas, barras invertidas nem caracteres de controle, com tamanho limitado."""
-    base = re.sub(r'["\\\x00-\x1f]+', "_", dirname).strip(" .") or "pasta"
+    """`<folder>.zip` without quotes, backslashes or control characters, with limited length."""
+    base = re.sub(r'["\\\x00-\x1f]+', "_", dirname).strip(" .") or "folder"
     return base[: ZIP_NAME_MAX - len(".zip")] + ".zip"
 
 
@@ -385,20 +385,20 @@ class ZipResult:
 
 
 def zip_directory(src: Path, dest_dir: Path = UPLOAD_DIR) -> ZipResult:
-    """Compacta uma pasta em `dest_dir/<nome da pasta>.zip` (o nome do zip vira o nome na rede).
+    """Zips a folder into `dest_dir/<folder name>.zip` (the zip name becomes the network name).
 
-    Dentro do zip fica a pasta de topo (`<pasta>/...`). Links simbólicos e arquivos ilegíveis são
-    pulados e listados em `skipped`; pastas vazias viram entradas. Levanta ValueError se não houver
-    nenhum arquivo para enviar.
+    The top-level folder (`<folder>/...`) is kept inside the zip. Symlinks and unreadable files are
+    skipped and listed in `skipped`; empty folders become entries. Raises ValueError if there are
+    no files to send.
     """
     src = src.expanduser().resolve()
     if not src.is_dir():
-        raise ValueError(f"não é uma pasta: {src}")
+        raise ValueError(f"not a folder: {src}")
     if src == src.parent:
-        raise ValueError("escolha uma pasta, não a raiz do sistema")
+        raise ValueError("choose a folder, not the filesystem root")
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / safe_zip_name(src.name)
-    tmp = dest.with_name(dest.name + ".part")   # só vira .zip depois de pronto
+    tmp = dest.with_name(dest.name + ".part")   # only becomes .zip once complete
     files, size_in, skipped = 0, 0, []
     now = time.localtime()[:6]
     try:
@@ -409,7 +409,7 @@ def zip_directory(src: Path, dest_dir: Path = UPLOAD_DIR) -> ZipResult:
                 names.sort()
                 for d in list(dirs):
                     if (root_p / d).is_symlink():
-                        skipped.append(f"{root_p / d}: link simbólico")
+                        skipped.append(f"{root_p / d}: symbolic link")
                         dirs.remove(d)
                 rel_root = root_p.relative_to(src.parent)
                 if not names and not dirs:
@@ -419,9 +419,9 @@ def zip_directory(src: Path, dest_dir: Path = UPLOAD_DIR) -> ZipResult:
                 for name in names:
                     f = root_p / name
                     if f == dest or f == tmp:
-                        continue                      # não inclui o próprio zip
+                        continue                      # do not include the zip itself
                     if f.is_symlink() or not f.is_file():
-                        skipped.append(f"{f}: link simbólico ou arquivo especial")
+                        skipped.append(f"{f}: symbolic link or special file")
                         continue
                     try:
                         z.write(f, arcname=(rel_root / name).as_posix())
@@ -430,7 +430,7 @@ def zip_directory(src: Path, dest_dir: Path = UPLOAD_DIR) -> ZipResult:
                     except OSError as exc:
                         skipped.append(f"{f}: {exc.strerror or exc}")
         if files == 0:
-            raise ValueError("a pasta não tem nenhum arquivo para enviar")
+            raise ValueError("the folder has no files to send")
         os.replace(tmp, dest)
     finally:
         tmp.unlink(missing_ok=True)

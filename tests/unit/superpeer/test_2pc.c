@@ -6,7 +6,7 @@
 
 /**
  * @file test_2pc.c
- * @brief Decisão do 2PC e slot PREPARED, sem socket.
+ * @brief 2PC decision and PREPARED slot, without sockets.
  */
 
 static void fill_id(uint8_t id[METADATA_OBJECT_ID_SIZE], uint8_t seed) {
@@ -78,7 +78,7 @@ static metadata_table_t *new_table(void) {
 }
 
 /**
- * @brief Todos YES aplicam uma vez. O segundo COMMIT não soma version.
+ * @brief All YES votes apply once. A second COMMIT does not bump version.
  */
 static void test_all_yes_applies_once(void) {
   smr_log_t *log = new_log();
@@ -89,21 +89,21 @@ static void test_all_yes_applies_once(void) {
   int votes[3] = {1, 1, 1};
 
   meta = make_meta(4, "a.pdf", 4, 1);
-  expect(log != NULL && table != NULL, "aloca");
-  expect(seal_entry(&entry, SMR_OP_STORE, 1, 4, "a.pdf", meta.object_id, &meta) == 1, "sela");
-  expect(smr_prepare_vote(log, &entry) == 1, "voto YES local");
-  expect(log->prepared_phase == SMR_TX_PREPARED && log->count == 0, "slot fora da tabela");
-  expect(metadata_table_find_name(table, "a.pdf") == NULL, "prepare nao instala");
-  expect(smr_tx_decide_votes(votes, 3) == SMR_TX_COMMITTED, "todos YES");
+  expect(log != NULL && table != NULL, "allocates");
+  expect(seal_entry(&entry, SMR_OP_STORE, 1, 4, "a.pdf", meta.object_id, &meta) == 1, "seals");
+  expect(smr_prepare_vote(log, &entry) == 1, "local YES vote");
+  expect(log->prepared_phase == SMR_TX_PREPARED && log->count == 0, "slot outside the table");
+  expect(metadata_table_find_name(table, "a.pdf") == NULL, "prepare does not install");
+  expect(smr_tx_decide_votes(votes, 3) == SMR_TX_COMMITTED, "all YES");
   expect(smr_tx_finish(log, table, SMR_TX_COMMITTED) == 1, "commit");
   found = metadata_table_find_name(table, "a.pdf");
-  expect(found != NULL && found->version == 4, "versao selada");
-  expect(found->chunk_hashes != NULL && found->chunk_hashes != meta.chunk_hashes, "tabela tem copia");
-  expect(log->count == 1 && log->last_applied == 1 && log->prepared_phase == SMR_TX_NONE, "slot saiu");
-  expect(smr_tx_finish(log, table, SMR_TX_COMMITTED) == 1, "segundo commit sem slot");
-  expect(smr_log_apply(log, table, &entry) == 1, "replay do mesmo indice");
+  expect(found != NULL && found->version == 4, "sealed version");
+  expect(found->chunk_hashes != NULL && found->chunk_hashes != meta.chunk_hashes, "table holds a copy");
+  expect(log->count == 1 && log->last_applied == 1 && log->prepared_phase == SMR_TX_NONE, "slot cleared");
+  expect(smr_tx_finish(log, table, SMR_TX_COMMITTED) == 1, "second commit without slot");
+  expect(smr_log_apply(log, table, &entry) == 1, "replay of the same index");
   found = metadata_table_find_name(table, "a.pdf");
-  expect(found != NULL && found->version == 4 && log->count == 1, "version quieta");
+  expect(found != NULL && found->version == 4 && log->count == 1, "version unchanged");
 
   metadata_release(&meta);
   smr_log_shutdown(log);
@@ -113,7 +113,7 @@ static void test_all_yes_applies_once(void) {
 }
 
 /**
- * @brief Um NO esvazia o slot e não escreve na tabela.
+ * @brief A NO clears the slot and does not write to the table.
  */
 static void test_one_no_discards_slot(void) {
   smr_log_t *log = new_log();
@@ -123,16 +123,16 @@ static void test_one_no_discards_slot(void) {
   int votes[3] = {1, 0, 1};
 
   fill_id(id, 8);
-  expect(seal_entry(&entry, SMR_OP_PUT, 1, 1, "fileB", id, NULL) == 1, "sela");
-  expect(smr_prepare_vote(log, &entry) == 1, "slot ocupado");
-  expect(smr_tx_decide_votes(votes, 3) == SMR_TX_ABORTED, "um NO aborta");
+  expect(seal_entry(&entry, SMR_OP_PUT, 1, 1, "fileB", id, NULL) == 1, "seals");
+  expect(smr_prepare_vote(log, &entry) == 1, "slot occupied");
+  expect(smr_tx_decide_votes(votes, 3) == SMR_TX_ABORTED, "one NO aborts");
   expect(smr_tx_finish(log, table, SMR_TX_ABORTED) == 1, "abort");
-  expect(log->prepared_phase == SMR_TX_NONE && log->count == 0, "slot vazio");
-  expect(metadata_table_find_name(table, "fileB") == NULL, "tabela intacta");
-  expect(smr_tx_decide_votes(NULL, 0) == SMR_TX_COMMITTED, "sem participante remoto comita");
-  expect(smr_tx_decide_votes(NULL, 2) == SMR_TX_ABORTED, "votos ausentes abortam");
-  expect(smr_tx_finish(NULL, table, SMR_TX_ABORTED) == 0, "finish nulo");
-  expect(smr_tx_finish(log, table, SMR_TX_PREPARED) == 0, "decisao desconhecida");
+  expect(log->prepared_phase == SMR_TX_NONE && log->count == 0, "slot empty");
+  expect(metadata_table_find_name(table, "fileB") == NULL, "table intact");
+  expect(smr_tx_decide_votes(NULL, 0) == SMR_TX_COMMITTED, "no remote participant commits");
+  expect(smr_tx_decide_votes(NULL, 2) == SMR_TX_ABORTED, "missing votes abort");
+  expect(smr_tx_finish(NULL, table, SMR_TX_ABORTED) == 0, "null finish");
+  expect(smr_tx_finish(log, table, SMR_TX_PREPARED) == 0, "unknown decision");
 
   smr_log_shutdown(log);
   metadata_table_clear(table);
@@ -141,8 +141,8 @@ static void test_one_no_discards_slot(void) {
 }
 
 /**
- * @brief Coordenador morto no PREPARE: sem COMMIT a rodada aborta.
- * Com COMMIT em algum sobrevivente, quem ainda está PREPARED aplica.
+ * @brief Coordinator dead during PREPARE: without a COMMIT the round aborts.
+ * With a COMMIT on any survivor, those still PREPARED apply.
  */
 static void test_recover_from_prepare(void) {
   smr_log_t *behind = new_log();
@@ -156,23 +156,23 @@ static void test_recover_from_prepare(void) {
   uint8_t id[METADATA_OBJECT_ID_SIZE];
 
   fill_id(id, 3);
-  expect(seal_entry(&entry, SMR_OP_PUT, 1, 2, "fileA", id, NULL) == 1, "sela");
-  expect(smr_tx_decide_recover(open_only, 2) == SMR_TX_ABORTED, "ninguem tem COMMIT");
-  expect(smr_tx_decide_recover(NULL, 0) == SMR_TX_ABORTED, "lista vazia aborta");
-  expect(smr_prepare_vote(behind, &entry) == 1, "sobrevivente votou YES");
-  expect(smr_tx_finish(behind, table_behind, SMR_TX_ABORTED) == 1, "abort da recuperacao");
-  expect(metadata_table_find_name(table_behind, "fileA") == NULL, "upload interrompido some");
-  expect(behind->count == 0, "log do abort nao anda");
+  expect(seal_entry(&entry, SMR_OP_PUT, 1, 2, "fileA", id, NULL) == 1, "seals");
+  expect(smr_tx_decide_recover(open_only, 2) == SMR_TX_ABORTED, "nobody has COMMIT");
+  expect(smr_tx_decide_recover(NULL, 0) == SMR_TX_ABORTED, "empty list aborts");
+  expect(smr_prepare_vote(behind, &entry) == 1, "survivor voted YES");
+  expect(smr_tx_finish(behind, table_behind, SMR_TX_ABORTED) == 1, "recovery abort");
+  expect(metadata_table_find_name(table_behind, "fileA") == NULL, "interrupted upload disappears");
+  expect(behind->count == 0, "abort does not advance the log");
 
-  expect(smr_prepare_vote(behind, &entry) == 1, "de novo no slot");
-  expect(smr_log_apply(ahead, table_ahead, &entry) == 1, "outro ja comitou");
-  expect(smr_tx_decide_recover(with_commit, 2) == SMR_TX_COMMITTED, "um COMMIT fecha");
-  expect(smr_tx_finish(behind, table_behind, SMR_TX_COMMITTED) == 1, "completa em quem faltava");
+  expect(smr_prepare_vote(behind, &entry) == 1, "back in the slot");
+  expect(smr_log_apply(ahead, table_ahead, &entry) == 1, "another already committed");
+  expect(smr_tx_decide_recover(with_commit, 2) == SMR_TX_COMMITTED, "one COMMIT settles it");
+  expect(smr_tx_finish(behind, table_behind, SMR_TX_COMMITTED) == 1, "completes on the one that was behind");
   found = metadata_table_find_name(table_behind, "fileA");
-  expect(found != NULL && found->version == 2, "versao do COMMIT");
-  expect(smr_tx_finish(ahead, table_ahead, SMR_TX_COMMITTED) == 1, "quem ja aplicou nao escreve de novo");
+  expect(found != NULL && found->version == 2, "COMMIT version");
+  expect(smr_tx_finish(ahead, table_ahead, SMR_TX_COMMITTED) == 1, "one that already applied does not write again");
   found = metadata_table_find_name(table_ahead, "fileA");
-  expect(found != NULL && found->version == 2 && ahead->count == 1, "version do adiantado quieta");
+  expect(found != NULL && found->version == 2 && ahead->count == 1, "version of the one ahead unchanged");
 
   smr_log_shutdown(behind);
   smr_log_shutdown(ahead);
@@ -185,7 +185,7 @@ static void test_recover_from_prepare(void) {
 }
 
 /**
- * @brief NO por checksum, buraco ou slot ocupado não guarda a entrada.
+ * @brief A NO from checksum, hole or occupied slot does not store the entry.
  */
 static void test_vote_rejects(void) {
   smr_log_t *log = new_log();
@@ -194,26 +194,26 @@ static void test_vote_rejects(void) {
   uint8_t id[METADATA_OBJECT_ID_SIZE];
 
   fill_id(id, 9);
-  expect(smr_prepare_vote(NULL, NULL) == 0, "log nulo");
-  expect(seal_entry(&entry, SMR_OP_PUT, 1, 1, "ok", id, NULL) == 1, "sela 1");
+  expect(smr_prepare_vote(NULL, NULL) == 0, "null log");
+  expect(seal_entry(&entry, SMR_OP_PUT, 1, 1, "ok", id, NULL) == 1, "seal 1");
   entry.checksum[0] ^= 0xff;
-  expect(smr_prepare_vote(log, &entry) == 0, "checksum ruim e NO");
-  expect(log->prepared_phase == SMR_TX_NONE, "slot continua vazio");
+  expect(smr_prepare_vote(log, &entry) == 0, "bad checksum is NO");
+  expect(log->prepared_phase == SMR_TX_NONE, "slot stays empty");
   entry.checksum[0] ^= 0xff;
 
-  expect(seal_entry(&other, SMR_OP_PUT, 3, 1, "gap", id, NULL) == 1, "sela buraco");
-  expect(smr_prepare_vote(log, &other) == 0, "indice com buraco e NO");
+  expect(seal_entry(&other, SMR_OP_PUT, 3, 1, "gap", id, NULL) == 1, "seal hole");
+  expect(smr_prepare_vote(log, &other) == 0, "index with hole is NO");
 
   expect(smr_prepare_vote(log, &entry) == 1, "YES");
-  expect(smr_prepare_vote(log, &entry) == 0, "segundo PREPARED e NO");
-  expect(log->prepared.log_index == 1, "o primeiro slot permanece");
+  expect(smr_prepare_vote(log, &entry) == 0, "second PREPARED is NO");
+  expect(log->prepared.log_index == 1, "first slot remains");
 
   smr_log_shutdown(log);
   free(log);
 }
 
 /**
- * @brief Só o índice acima de last_applied + 1 é buraco. É o que dispara o IST.
+ * @brief Only an index above last_applied + 1 is a hole. That is what triggers IST.
  */
 static void test_vote_hole_detection(void) {
   smr_log_t *log = new_log();
@@ -225,19 +225,19 @@ static void test_vote_hole_detection(void) {
   uint8_t id[METADATA_OBJECT_ID_SIZE];
 
   fill_id(id, 5);
-  expect(smr_vote_hole(NULL, NULL) == 0, "argumentos nulos nao sao buraco");
-  expect(seal_entry(&first, SMR_OP_PUT, 1, 1, "um", id, NULL) == 1, "sela 1");
-  expect(seal_entry(&next, SMR_OP_PUT, 2, 1, "dois", id, NULL) == 1, "sela 2");
-  expect(seal_entry(&far, SMR_OP_PUT, 5, 1, "cinco", id, NULL) == 1, "sela 5");
-  expect(smr_vote_hole(log, &first) == 0, "indice seguinte nao e buraco");
-  expect(smr_vote_hole(log, &next) == 1, "log vazio e indice 2 e buraco");
-  expect(smr_vote_hole(log, &far) == 1, "indice 5 num log vazio e buraco");
+  expect(smr_vote_hole(NULL, NULL) == 0, "null arguments are not a hole");
+  expect(seal_entry(&first, SMR_OP_PUT, 1, 1, "one", id, NULL) == 1, "seal 1");
+  expect(seal_entry(&next, SMR_OP_PUT, 2, 1, "two", id, NULL) == 1, "seal 2");
+  expect(seal_entry(&far, SMR_OP_PUT, 5, 1, "five", id, NULL) == 1, "seal 5");
+  expect(smr_vote_hole(log, &first) == 0, "next index is not a hole");
+  expect(smr_vote_hole(log, &next) == 1, "empty log and index 2 is a hole");
+  expect(smr_vote_hole(log, &far) == 1, "index 5 in an empty log is a hole");
 
-  expect(smr_log_apply(log, table, &first) == 1, "aplica 1");
-  expect(smr_vote_hole(log, &next) == 0, "depois de aplicar 1, o 2 e o seguinte");
-  expect(smr_vote_hole(log, &far) == 1, "o 5 continua buraco");
-  expect(seal_entry(&stale, SMR_OP_PUT, 1, 1, "um", id, NULL) == 1, "sela 1 de novo");
-  expect(smr_vote_hole(log, &stale) == 0, "indice ja aplicado nao e buraco");
+  expect(smr_log_apply(log, table, &first) == 1, "apply 1");
+  expect(smr_vote_hole(log, &next) == 0, "after applying 1, 2 is the next one");
+  expect(smr_vote_hole(log, &far) == 1, "5 is still a hole");
+  expect(seal_entry(&stale, SMR_OP_PUT, 1, 1, "one", id, NULL) == 1, "seal 1 again");
+  expect(smr_vote_hole(log, &stale) == 0, "already applied index is not a hole");
 
   smr_log_shutdown(log);
   free(log);

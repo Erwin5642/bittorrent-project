@@ -14,10 +14,10 @@
 
 /**
  * @file test_upload.c
- * @brief Testes do pipeline de upload: metadado, storage e round-trip do chunk.
+ * @brief Upload pipeline tests: metadata, storage and chunk round-trip.
  */
 
-/* Remove os chunks e diretórios criados sob root. */
+/* Removes the chunks and directories created under root. */
 static void cleanup(const char *root, const uint8_t *oid, uint32_t chunks) {
   char path[STORAGE_PATH_MAX];
   char dir[STORAGE_PATH_MAX];
@@ -31,7 +31,7 @@ static void cleanup(const char *root, const uint8_t *oid, uint32_t chunks) {
   rmdir(root);
 }
 
-/* Escreve um arquivo temporário com @p len bytes; devolve o caminho em @p path. */
+/* Writes a temporary file with @p len bytes; returns the path in @p path. */
 static int make_temp_file(char *path, const uint8_t *data, size_t len) {
   int fd = mkstemp(path);
   if (fd < 0)
@@ -44,11 +44,11 @@ static int make_temp_file(char *path, const uint8_t *data, size_t len) {
   return 1;
 }
 
-/* Upload de arquivo de 1 chunk: metadado, storage e round-trip conferem. */
+/* Upload of a 1-chunk file: metadata, storage and round-trip match. */
 static void test_upload_single_chunk(void) {
   char root[] = "/tmp/bt_up_XXXXXX";
   char file[] = "/tmp/bt_upfile_XXXXXX";
-  const char *content = "conteudo do arquivo para upload no checkpoint 2";
+  const char *content = "file content for upload in checkpoint 2";
   size_t len = strlen(content);
   node_id_t owner;
   file_metadata_t meta;
@@ -59,41 +59,41 @@ static void test_upload_single_chunk(void) {
   size_t stored_len = 0;
   size_t plain_len = 0;
 
-  expect(mkdtemp(root) != NULL, "cria storage root");
+  expect(mkdtemp(root) != NULL, "creates storage root");
   memset(owner.bytes, 0xA5, sizeof owner.bytes);
-  expect(make_temp_file(file, (const uint8_t *)content, len) == 1, "cria arquivo");
+  expect(make_temp_file(file, (const uint8_t *)content, len) == 1, "creates file");
 
   expect(upload_prepare(file, root, &owner, &meta) == 1, "upload_prepare OK");
   expect(meta.size == len, "size == len");
   expect(meta.chunk_count == 1, "1 chunk");
   expect(strstr(meta.filename, "bt_upfile_") != NULL, "filename = basename");
-  expect(memcmp(meta.owner.bytes, owner.bytes, NODE_ID_SIZE) == 0, "owner gravado");
+  expect(memcmp(meta.owner.bytes, owner.bytes, NODE_ID_SIZE) == 0, "owner stored");
   expect(meta.version == 1, "version 1");
 
-  expect(sha256((const uint8_t *)content, len, refobj) == 1, "sha256 arquivo");
-  expect(memcmp(meta.object_id, refobj, NODE_ID_SIZE) == 0, "ObjectID confere");
+  expect(sha256((const uint8_t *)content, len, refobj) == 1, "sha256 file");
+  expect(memcmp(meta.object_id, refobj, NODE_ID_SIZE) == 0, "ObjectID matches");
 
-  /* O chunk gravado está comprimido e descomprime para o conteúdo original. */
+  /* The stored chunk is compressed and decompresses to the original content. */
   expect(storage_get_chunk(root, meta.object_id, 0, stored, sizeof stored,
                            &stored_len) == 1,
-         "chunk 0 no storage");
+         "chunk 0 in storage");
   expect(lz4_decompress(stored, stored_len, plain, sizeof plain, &plain_len) ==
              COMP_OK,
-         "chunk descomprime");
+         "chunk decompresses");
   expect(plain_len == len && memcmp(plain, content, len) == 0,
-         "chunk descomprimido == original");
+         "decompressed chunk == original");
 
-  /* O hash do chunk no metadado é do conteúdo original (contrato C2). */
+  /* The chunk hash in the metadata is of the original content (C2 contract). */
   expect(sha256((const uint8_t *)content, len, refchunk) == 1, "sha256 chunk");
   expect(memcmp(meta.chunk_hashes, refchunk, NODE_ID_SIZE) == 0,
-         "hash de chunk sobre bytes originais");
+         "chunk hash over original bytes");
 
-  /* O metadado empacota no layout de STORE. */
+  /* The metadata packs into the STORE layout. */
   {
     uint8_t wire[METADATA_PAYLOAD_MAX];
     ssize_t n = metadata_pack(&meta, wire, sizeof wire);
     expect(n == (ssize_t)(METADATA_WIRE_PREFIX + NODE_ID_SIZE),
-           "metadata_pack: prefixo + 1 hash");
+           "metadata_pack: prefix + 1 hash");
   }
 
   cleanup(root, meta.object_id, meta.chunk_count);
@@ -101,7 +101,7 @@ static void test_upload_single_chunk(void) {
   unlink(file);
 }
 
-/* Upload de arquivo de 2 chunks: último chunk (menor) também é gravado. */
+/* Upload of a 2-chunk file: the last (smaller) chunk is also stored. */
 static void test_upload_two_chunks(void) {
   char root[] = "/tmp/bt_up2_XXXXXX";
   char file[] = "/tmp/bt_upfile2_XXXXXX";
@@ -115,30 +115,30 @@ static void test_upload_two_chunks(void) {
   size_t plain_len = 0;
   size_t i;
 
-  expect(data != NULL, "aloca dados de 2 chunks");
+  expect(data != NULL, "allocates 2-chunk data");
   if (!data)
     return;
   for (i = 0; i < len; i++)
     data[i] = (uint8_t)(i * 7 + 3);
   memset(owner.bytes, 0x11, sizeof owner.bytes);
 
-  expect(mkdtemp(root) != NULL, "cria storage root (2 chunks)");
-  expect(make_temp_file(file, data, len) == 1, "cria arquivo de 2 chunks");
+  expect(mkdtemp(root) != NULL, "creates storage root (2 chunks)");
+  expect(make_temp_file(file, data, len) == 1, "creates 2-chunk file");
 
   expect(upload_prepare(file, root, &owner, &meta) == 1, "upload_prepare 2 chunks");
   expect(meta.chunk_count == 2, "2 chunks");
-  expect(storage_has_chunk(root, meta.object_id, 0) == 1, "chunk 0 gravado");
-  expect(storage_has_chunk(root, meta.object_id, 1) == 1, "chunk 1 gravado");
+  expect(storage_has_chunk(root, meta.object_id, 0) == 1, "chunk 0 stored");
+  expect(storage_has_chunk(root, meta.object_id, 1) == 1, "chunk 1 stored");
 
-  /* O chunk 1 (10 bytes originais) descomprime para os 10 bytes finais. */
+  /* Chunk 1 (10 original bytes) decompresses to the final 10 bytes. */
   expect(storage_get_chunk(root, meta.object_id, 1, stored, sizeof stored,
                            &stored_len) == 1,
          "get chunk 1");
   expect(lz4_decompress(stored, stored_len, plain, sizeof plain, &plain_len) ==
              COMP_OK,
-         "chunk 1 descomprime");
+         "chunk 1 decompresses");
   expect(plain_len == 10 && memcmp(plain, data + CHUNK_SIZE, 10) == 0,
-         "chunk 1 == cauda do arquivo");
+         "chunk 1 == file tail");
 
   cleanup(root, meta.object_id, meta.chunk_count);
   metadata_release(&meta);
@@ -151,9 +151,9 @@ static void test_error_paths(void) {
   node_id_t owner;
 
   memset(owner.bytes, 0, sizeof owner.bytes);
-  expect(upload_prepare(NULL, "root", &owner, &meta) == 0, "path NULL -> 0");
-  expect(upload_prepare("/tmp/bt_nao_existe_zzz", "root", &owner, &meta) == 0,
-         "arquivo inexistente -> 0");
+  expect(upload_prepare(NULL, "root", &owner, &meta) == 0, "NULL path -> 0");
+  expect(upload_prepare("/tmp/bt_nonexistent_zzz", "root", &owner, &meta) == 0,
+         "nonexistent file -> 0");
 }
 
 int main(void) {

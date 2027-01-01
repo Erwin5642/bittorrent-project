@@ -1,27 +1,27 @@
 /*
- * rendezvous.c — servidor de rendezvous dos Super Peers.
+ * rendezvous.c — rendezvous server for Super Peers.
  *
- * Guarda o endereço público (IP visto na conexão + porta de escuta informada) de cada
- * Super Peer que se registra e devolve os endereços de outros Super Peers para o novo
- * nó usar como bootstrap. Protocolo de texto sobre TCP: uma conexão = um comando.
+ * Stores the public address (IP seen on the connection + the reported listening port) of each
+ * Super Peer that registers and returns the addresses of other Super Peers for the new
+ * node to use as bootstrap. Text protocol over TCP: one connection = one command.
  *
- *   REGISTER <porta> [ip]   -> OK <ip>:<porta> | PEER <ip>:<porta> (até MAX_REPLY) | END
- *   UNREGISTER <porta> [ip] -> OK
- *   LIST                    -> PEER <ip>:<porta> (todos) | END
+ *   REGISTER <port> [ip]    -> OK <ip>:<port> | PEER <ip>:<port> (up to MAX_REPLY) | END
+ *   UNREGISTER <port> [ip]  -> OK
+ *   LIST                    -> PEER <ip>:<port> (all) | END
  *   PING                    -> PONG
- *   PUNCH <porta> [ip]      -> OK <ip>:<porta> <ip_ext>:<porta_ext> | NODE <ip>:<porta> <ip_ext>:<porta_ext> | END
- *                              (registra/renova como REGISTER e guarda o endereço EXTERNO desta conexão,
- *                               que é onde o NAT abriu o mapeamento; devolve os outros nós com endereço externo)
- *   WHOAMI                  -> OK <ip>:<porta>   (endereço externo desta conexão, porta incluída)
- *   PROBE <rotulo>          -> OK <ip>:<porta> | PEER <rotulo> <ip>:<porta> (outros rótulos) | END
- *                              (teste de hole punching: guarda o endereço externo observado)
- *   erro                    -> ERR <motivo>
+ *   PUNCH <port> [ip]       -> OK <ip>:<port> <ext_ip>:<ext_port> | NODE <ip>:<port> <ext_ip>:<ext_port> | END
+ *                              (registers/renews like REGISTER and stores this connection's EXTERNAL address,
+ *                               which is where the NAT opened the mapping; returns the other nodes with external address)
+ *   WHOAMI                  -> OK <ip>:<port>   (external address of this connection, port included)
+ *   PROBE <label>           -> OK <ip>:<port> | PEER <label> <ip>:<port> (other labels) | END
+ *                              (hole punching test: stores the observed external address)
+ *   error                   -> ERR <reason>
  *
- * REGISTER também renova o registro (TTL). O [ip] opcional substitui o IP visto na conexão
- * (útil atrás de NAT/proxy, quando o servidor enxerga um endereço que não serve para os pares).
+ * REGISTER also renews the registration (TTL). The optional [ip] overrides the IP seen on the connection
+ * (useful behind NAT/proxy, when the server sees an address that is of no use to peers).
  *
- * Uso: rendezvous [-p porta] [-t ttl_segundos] [-v]
- * A porta padrão é a variável de ambiente PORT (como nas plataformas de deploy) ou 7000.
+ * Usage: rendezvous [-p port] [-t ttl_seconds] [-v]
+ * The default port is the PORT environment variable (as on deploy platforms) or 7000.
  */
 #define _POSIX_C_SOURCE 200809L
 
@@ -47,10 +47,10 @@
 typedef struct {
     uint32_t ip;    /* network byte order */
     uint16_t port;  /* host byte order */
-    time_t first;   /* primeiro registro (os mais antigos são os mais estáveis) */
-    time_t seen;    /* última renovação */
-    uint32_t obs_ip;    /* endereço externo observado no PUNCH (network byte order), 0 = desconhecido */
-    uint16_t obs_port;  /* porta externa observada no PUNCH, host byte order */
+    time_t first;   /* first registration (the oldest are the most stable) */
+    time_t seen;    /* last renewal */
+    uint32_t obs_ip;    /* external address observed on PUNCH (network byte order), 0 = unknown */
+    uint16_t obs_port;  /* external port observed on PUNCH, host byte order */
     int used;
 } entry_t;
 
@@ -61,7 +61,7 @@ typedef struct {
 typedef struct {
     char label[LABEL_MAX];
     uint32_t ip;    /* network byte order */
-    uint16_t port;  /* porta externa observada, host byte order */
+    uint16_t port;  /* observed external port, host byte order */
     time_t seen;
     int used;
 } probe_t;
@@ -96,7 +96,7 @@ static void expire(time_t now) {
         if (table[i].used && now - table[i].seen > ttl) {
             char ip[INET_ADDRSTRLEN];
             inet_ntop(AF_INET, &table[i].ip, ip, sizeof ip);
-            logf_("expirou %s:%u", ip, table[i].port);
+            logf_("expired %s:%u", ip, table[i].port);
             table[i].used = 0;
         }
     }
@@ -162,7 +162,7 @@ static int parse_port(const char *s, uint16_t *out) {
     return 1;
 }
 
-/* Lê uma linha (até \n) com o timeout do socket. Devolve 0 se falhar. */
+/* Reads a line (up to \n) with the socket timeout. Returns 0 on failure. */
 static int read_line(int fd, char *buf, size_t cap) {
     size_t n = 0;
 
@@ -189,7 +189,7 @@ static void handle(int fd, uint32_t peer_ip, uint16_t peer_port) {
     char ipstr[INET_ADDRSTRLEN];
 
     if (!read_line(fd, line, sizeof line)) {
-        put(fd, "ERR linha vazia ou muito longa\n");
+        put(fd, "ERR empty or too long line\n");
         return;
     }
     expire(now);
@@ -206,7 +206,7 @@ static void handle(int fd, uint32_t peer_ip, uint16_t peer_port) {
         probe_t *slot = NULL;
 
         if (!a1 || strlen(a1) >= LABEL_MAX) {
-            put(fd, "ERR rotulo invalido\n");
+            put(fd, "ERR invalid label\n");
             return;
         }
         for (int i = 0; i < MAX_PROBES; i++) {
@@ -219,7 +219,7 @@ static void handle(int fd, uint32_t peer_ip, uint16_t peer_port) {
             if (!probes[i].used)
                 slot = &probes[i];
         if (!slot) {
-            put(fd, "ERR tabela cheia\n");
+            put(fd, "ERR table full\n");
             return;
         }
         snprintf(slot->label, sizeof slot->label, "%s", a1);
@@ -250,15 +250,15 @@ static void handle(int fd, uint32_t peer_ip, uint16_t peer_port) {
         char obs[INET_ADDRSTRLEN];
 
         if (!parse_port(a1, &port)) {
-            put(fd, "ERR porta invalida\n");
+            put(fd, "ERR invalid port\n");
             return;
         }
         if (a2 && inet_pton(AF_INET, a2, &ip) != 1) {
-            put(fd, "ERR ip invalido\n");
+            put(fd, "ERR invalid ip\n");
             return;
         }
         if (!upsert(ip, port, now) || !(me = find(ip, port))) {
-            put(fd, "ERR tabela cheia\n");
+            put(fd, "ERR table full\n");
             return;
         }
         me->obs_ip = peer_ip;
@@ -266,7 +266,7 @@ static void handle(int fd, uint32_t peer_ip, uint16_t peer_port) {
         inet_ntop(AF_INET, &ip, ipstr, sizeof ipstr);
         inet_ntop(AF_INET, &peer_ip, obs, sizeof obs);
         if (verbose)
-            logf_("punch %s:%u externo %s:%u", ipstr, port, obs, peer_port);
+            logf_("punch %s:%u external %s:%u", ipstr, port, obs, peer_port);
         put(fd, "OK %s:%u %s:%u\n", ipstr, port, obs, peer_port);
         for (int i = 0; i < MAX_ENTRIES; i++) {
             const entry_t *e = &table[i];
@@ -283,11 +283,11 @@ static void handle(int fd, uint32_t peer_ip, uint16_t peer_port) {
         int is_reg = cmd[0] == 'R';
 
         if (!parse_port(a1, &port)) {
-            put(fd, "ERR porta invalida\n");
+            put(fd, "ERR invalid port\n");
             return;
         }
         if (a2 && inet_pton(AF_INET, a2, &ip) != 1) {
-            put(fd, "ERR ip invalido\n");
+            put(fd, "ERR invalid ip\n");
             return;
         }
         inet_ntop(AF_INET, &ip, ipstr, sizeof ipstr);
@@ -296,18 +296,18 @@ static void handle(int fd, uint32_t peer_ip, uint16_t peer_port) {
 
             if (e)
                 e->used = 0;
-            logf_("saiu %s:%u", ipstr, port);
+            logf_("left %s:%u", ipstr, port);
             put(fd, "OK\n");
             return;
         }
         if (!upsert(ip, port, now)) {
-            put(fd, "ERR tabela cheia\n");
+            put(fd, "ERR table full\n");
             return;
         }
         if (verbose)
-            logf_("registro %s:%u", ipstr, port);
+            logf_("registered %s:%u", ipstr, port);
         put(fd, "OK %s:%u\n", ipstr, port);
-        /* Outros Super Peers, os mais antigos primeiro (mais estáveis). */
+        /* Other Super Peers, oldest first (most stable). */
         entry_t *sent[MAX_REPLY] = {0};
         for (int k = 0; k < MAX_REPLY; k++) {
             entry_t *best = NULL;
@@ -330,7 +330,7 @@ static void handle(int fd, uint32_t peer_ip, uint16_t peer_port) {
         }
         put(fd, "END\n");
     } else {
-        put(fd, "ERR comando desconhecido\n");
+        put(fd, "ERR unknown command\n");
     }
 }
 
@@ -345,12 +345,12 @@ int main(int argc, char **argv) {
         case 't': ttl = atoi(optarg); break;
         case 'v': verbose = 1; break;
         default:
-            fprintf(stderr, "uso: %s [-p porta] [-t ttl_segundos] [-v]\n", argv[0]);
+            fprintf(stderr, "usage: %s [-p port] [-t ttl_seconds] [-v]\n", argv[0]);
             return opt == 'h' ? 0 : 2;
         }
     }
     if (port < 1 || port > 65535 || ttl < 1) {
-        fprintf(stderr, "porta ou ttl invalido\n");
+        fprintf(stderr, "invalid port or ttl\n");
         return 2;
     }
     sa.sa_handler = on_signal;
@@ -367,7 +367,7 @@ int main(int argc, char **argv) {
         perror("bind/listen");
         return 1;
     }
-    logf_("escutando em 0.0.0.0:%d (ttl %ds)", port, ttl);
+    logf_("listening on 0.0.0.0:%d (ttl %ds)", port, ttl);
 
     while (!stop) {
         struct sockaddr_in from;
@@ -387,6 +387,6 @@ int main(int argc, char **argv) {
         close(fd);
     }
     close(srv);
-    logf_("encerrado");
+    logf_("stopped");
     return 0;
 }

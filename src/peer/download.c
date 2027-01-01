@@ -1,9 +1,9 @@
 /*
- * download.c — pipeline de download do CP2 (Aluno 1).
- * metadado (índice local) -> chunks do storage -> LZ4 decode -> SHA-256 por
- * chunk -> remonta -> SHA-256(arquivo) == ObjectID -> grava a saída.
- * Os chunks são processados em paralelo (thread pool): cada worker cuida de um
- * subconjunto de índices, escrevendo em regiões disjuntas do buffer de saída.
+ * download.c — CP2 download pipeline.
+ * metadata (local index) -> chunks from storage -> LZ4 decode -> per-chunk
+ * SHA-256 -> reassemble -> SHA-256(file) == ObjectID -> write the output.
+ * Chunks are processed in parallel (thread pool): each worker handles a
+ * subset of indices, writing to disjoint regions of the output buffer.
  */
 #include <pthread.h>
 #include <stdint.h>
@@ -24,10 +24,10 @@
 
 #include <time.h>
 
-/** Número de threads na transferência paralela de chunks. */
+/** Number of threads for parallel chunk transfer. */
 #define TRANSFER_WORKERS 4
 
-/* Trabalho de um worker: chunks start, start+workers, start+2*workers, ... */
+/* Worker job: chunks start, start+workers, start+2*workers, ... */
 typedef struct {
 	const char *root;
 	const file_metadata_t *meta;
@@ -37,7 +37,7 @@ typedef struct {
 	int ok;
 } dl_task_t;
 
-/* Descomprime e verifica os chunks do worker, escrevendo em out_buf por offset. */
+/* Decompresses and verifies the worker's chunks, writing into out_buf by offset. */
 static void *dl_worker(void *arg) {
 	dl_task_t *t = arg;
 	size_t comp_cap = lz4_compress_bound(CHUNK_SIZE);
@@ -70,7 +70,7 @@ static void *dl_worker(void *arg) {
 	return NULL;
 }
 
-/* Processa os chunks em paralelo. Devolve 1 se todos os workers tiveram sucesso. */
+/* Processes the chunks in parallel. Returns 1 if all workers succeeded. */
 static int transfer_chunks(const char *root, const file_metadata_t *meta, uint8_t *out_buf) {
 	pthread_t th[TRANSFER_WORKERS];
 	dl_task_t task[TRANSFER_WORKERS];
@@ -95,7 +95,7 @@ static int transfer_chunks(const char *root, const file_metadata_t *meta, uint8_
 	return all_ok;
 }
 
-/* Grava len bytes de buf em path. Devolve 1/0. */
+/* Writes len bytes of buf to path. Returns 1/0. */
 static int write_file(const char *path, const uint8_t *buf, size_t len) {
 	FILE *fp = fopen(path, "wb");
 	int ok;
@@ -117,17 +117,17 @@ int download_file(const char *name, const char *output, const char *storage_root
 	if (!name || !output || !storage_root)
 		return 0;
 
-	/* Resolve nome -> metadado (papel do LOOKUP, aqui via índice local). */
+	/* Resolves name -> metadata (the LOOKUP role, here via the local index). */
 	if (!storage_get_meta(storage_root, name, meta_buf, sizeof meta_buf, &meta_len)) {
-		fprintf(stderr, "download: metadado de '%s' nao encontrado\n", name);
+		fprintf(stderr, "download: metadata for '%s' not found\n", name);
 		return 0;
 	}
 	if (!metadata_unpack(&meta, meta_buf, meta_len)) {
-		fprintf(stderr, "download: metadado de '%s' invalido\n", name);
+		fprintf(stderr, "download: metadata for '%s' is invalid\n", name);
 		return 0;
 	}
 
-	/* Arquivo vazio: nada a remontar, apenas confere o ObjectID. */
+	/* Empty file: nothing to reassemble, just check the ObjectID. */
 	if (meta.size == 0) {
 		if (sha256(NULL, 0, digest) && memcmp(digest, meta.object_id, NODE_ID_SIZE) == 0 &&
 		    write_file(output, NULL, 0)) {
@@ -143,20 +143,20 @@ int download_file(const char *name, const char *output, const char *storage_root
 	if (!out_buf)
 		goto done;
 
-	/* Transferência paralela: descomprime + verifica cada chunk. */
+	/* Parallel transfer: decompress + verify each chunk. */
 	if (!transfer_chunks(storage_root, &meta, out_buf)) {
-		fprintf(stderr, "download: falha na transferencia/verificacao dos chunks\n");
+		fprintf(stderr, "download: chunk transfer/verification failed\n");
 		goto done;
 	}
 
-	/* Verificação final: SHA-256 do arquivo remontado == ObjectID. */
+	/* Final check: SHA-256 of the reassembled file == ObjectID. */
 	if (!sha256(out_buf, (size_t)meta.size, digest) ||
 	    memcmp(digest, meta.object_id, NODE_ID_SIZE) != 0) {
-		fprintf(stderr, "download: SHA-256 do arquivo nao confere com o ObjectID\n");
+		fprintf(stderr, "download: file SHA-256 does not match the ObjectID\n");
 		goto done;
 	}
 	if (!write_file(output, out_buf, (size_t)meta.size)) {
-		fprintf(stderr, "download: falha ao gravar %s\n", output);
+		fprintf(stderr, "download: failed to write %s\n", output);
 		goto done;
 	}
 
@@ -171,7 +171,7 @@ done:
 	return rc;
 }
 
-/* Progresso compartilhado entre os workers: chunks prontos e último % emitido. */
+/* Progress shared between workers: finished chunks and last % emitted. */
 typedef struct {
 	pthread_mutex_t lock;
 	const char *name;
@@ -180,8 +180,8 @@ typedef struct {
 	int last_pct;
 } progress_t;
 
-/* Conta um chunk pronto e emite "Transfer <nome> PROGRESS <feitos> <total>"
-   quando a porcentagem muda (a TUI usa essa linha para a barra de progresso). */
+/* Counts a finished chunk and emits "Transfer <name> PROGRESS <done> <total>"
+   when the percentage changes (the TUI uses this line for the progress bar). */
 static void progress_chunk_done(progress_t *p) {
 	int pct;
 
@@ -199,14 +199,14 @@ static void progress_chunk_done(progress_t *p) {
 	pthread_mutex_unlock(&p->lock);
 }
 
-/* Pede um chunk ao Super Peer, descomprime e confere o hash. */
+/* Requests a chunk from the Super Peer, decompresses it and checks the hash. */
 typedef struct {
 	const char *host;
 	uint16_t port;
 	const node_id_t *self;
 	const file_metadata_t *meta;
 	uint8_t *out_buf;
-	uint8_t *done;     /* done[i] = 1 quando o chunk i chegou e conferiu */
+	uint8_t *done;     /* done[i] = 1 when chunk i arrived and was verified */
 	progress_t *progress;
 	uint32_t start;
 	uint32_t workers;
@@ -241,7 +241,7 @@ static int fetch_one_chunk(const fetch_task_t *t, uint32_t index) {
 	fd = net_connect(t->host, t->port);
 	if (fd < 0)
 		goto done;
-	/* Réplica que não responde no prazo é trocada pela próxima (CP5). */
+	/* A replica that does not respond in time is replaced by the next one (CP5). */
 	replica_set_timeout(fd, REPLICA_TIMEOUT_SEC);
 
 	memset(&hdr, 0, sizeof hdr);
@@ -285,7 +285,7 @@ static void *fetch_worker(void *arg) {
 	for (i = t->start; i < t->meta->chunk_count; i += t->workers) {
 		if (t->done[i])
 			continue;
-		/* Para no primeiro erro: os chunks que sobraram vão para a próxima réplica. */
+		/* Stops at the first error: the remaining chunks go to the next replica. */
 		if (!fetch_one_chunk(t, i)) {
 			t->ok = 0;
 			return NULL;
@@ -297,7 +297,7 @@ static void *fetch_worker(void *arg) {
 	return NULL;
 }
 
-/* Busca numa réplica os chunks com done[i] == 0. 1 se todos ficaram prontos. */
+/* Fetches from a replica the chunks with done[i] == 0. 1 if all ended up done. */
 static int fetch_chunks(const char *host, uint16_t port, const node_id_t *self,
                         const file_metadata_t *meta, uint8_t *out_buf, uint8_t *done,
                         progress_t *progress) {
@@ -359,7 +359,7 @@ static int lookup_meta(const char *host, uint16_t port, const node_id_t *self,
 	return ok;
 }
 
-/* Estado da transferência (CP5): CREATED, QUEUED, STARTED, TRANSFERRING, VERIFYING, FINISHED. */
+/* Transfer state (CP5): CREATED, QUEUED, STARTED, TRANSFERRING, VERIFYING, FINISHED. */
 static void transfer_state(const char *name, const char *state) {
 	printf("Transfer %s %s\n", name, state);
 	fflush(stdout);
@@ -392,7 +392,7 @@ int download_from_superpeer(const char *host, uint16_t port, const node_id_t *se
 
 	metadata_init(&meta);
 	if (!lookup_meta(host, port, self, name, &meta)) {
-		fprintf(stderr, "download: LOOKUP de '%s' falhou\n", name);
+		fprintf(stderr, "download: LOOKUP of '%s' failed\n", name);
 		return 0;
 	}
 	transfer_state(name, "CREATED");
@@ -410,8 +410,8 @@ int download_from_superpeer(const char *host, uint16_t port, const node_id_t *se
 		return rc;
 	}
 
-	/* Dono do ObjectID e sucessores; o Super Peer de entrada fica por último,
-	   para os chunks gravados antes da réplica existir. */
+	/* ObjectID owner and successors; the entry Super Peer goes last,
+	   for chunks stored before the replica existed. */
 	holder_count = replica_holders(host, port, self, meta.object_id, 1, holders,
 	                               sizeof holders / sizeof holders[0]);
 	transfer_state(name, "QUEUED");
@@ -434,25 +434,25 @@ int download_from_superpeer(const char *host, uint16_t port, const node_id_t *se
 		                 &progress))
 			break;
 		if (!all_done(done, meta.chunk_count) && h + 1 < holder_count) {
-			printf("Transfer %s replica %s:%u sem resposta; seguindo para %s:%u\n", name,
+			printf("Transfer %s replica %s:%u did not respond; moving on to %s:%u\n", name,
 			       holders[h].host, (unsigned)holders[h].port, holders[h + 1].host,
 			       (unsigned)holders[h + 1].port);
 			fflush(stdout);
 		}
 	}
 	if (!all_done(done, meta.chunk_count)) {
-		fprintf(stderr, "download: falha na transferencia/verificacao dos chunks\n");
+		fprintf(stderr, "download: chunk transfer/verification failed\n");
 		goto done;
 	}
 
 	transfer_state(name, "VERIFYING");
 	if (!sha256(out_buf, (size_t)meta.size, digest) ||
 	    memcmp(digest, meta.object_id, NODE_ID_SIZE) != 0) {
-		fprintf(stderr, "download: SHA-256 do arquivo nao confere com o ObjectID\n");
+		fprintf(stderr, "download: file SHA-256 does not match the ObjectID\n");
 		goto done;
 	}
 	if (!write_file(output, out_buf, (size_t)meta.size)) {
-		fprintf(stderr, "download: falha ao gravar %s\n", output);
+		fprintf(stderr, "download: failed to write %s\n", output);
 		goto done;
 	}
 

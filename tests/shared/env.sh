@@ -1,10 +1,9 @@
-# Curso de Ciência da Computação
-# Prof. Dr. Rubens Barbosa Filho
-# Ano: 2015
-
 #!/usr/bin/env bash
+# Computer Science Program (UEMS)
+# Prof. Dr. Rubens Barbosa Filho
+# Year: 2015
 
-# Ajuste esta variável para a raiz do projeto.
+# Set this variable to the project root.
 PROJECT_ROOT="${PROJECT_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 
 NODE_BIN="${NODE_BIN:-$PROJECT_ROOT/bin/node}"
@@ -15,14 +14,14 @@ DATA_DIR="$TEST_ROOT/data"
 CONFIG_DIR="$TEST_ROOT/config"
 LOG_DIR="${LOG_DIR:-/tmp/bittorrent-tests}"
 
-# Contrato temporal do PDF
+# Timing contract from the specification
 HEARTBEAT_SEC="${HEARTBEAT_SEC:-5}"
 FAILURE_TIMEOUT_SEC="${FAILURE_TIMEOUT_SEC:-15}"
 
-# O PDF exige chunking de 4 MB.
+# The specification requires 4 MB chunking.
 CHUNK_SIZE="${CHUNK_SIZE:-4194304}"
 
-# Quantidade de nós usada nos testes
+# Number of nodes used in the tests
 SUPERPEERS="${SUPERPEERS:-5}"
 PEERS="${PEERS:-3}"
 

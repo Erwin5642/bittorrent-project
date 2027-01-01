@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Painéis em tmux para o cluster: o cenário (ou o console) num painel largo, o estado
-# ao lado, e uma janela com o log de cada Super Peer e outra com os clientes de cada
-# máquina. Os painéis leem os logs ESPELHADOS em tests/cluster/logs, então não abrem
-# conexão ssh extra. O harness em si continua sendo tests/cluster/run.sh.
+# tmux panes for the cluster: the scenario (or the console) in a wide pane, the status
+# next to it, a window with each Super Peer's log and another with each machine's
+# clients. The panes read the MIRRORED logs in tests/cluster/logs, so they open no
+# extra ssh connections. The harness itself is still tests/cluster/run.sh.
 #
-# uso: tests/cluster/watch.sh [cenário]        (padrão: final)
-#      tests/cluster/watch.sh --console        sem cenário; você comanda o cluster
-#      tests/cluster/watch.sh --attach         reabre a sessão que já existe
+# usage: tests/cluster/watch.sh [scenario]     (default: final)
+#        tests/cluster/watch.sh --console      no scenario; you drive the cluster
+#        tests/cluster/watch.sh --attach       reattach to the existing session
 
 set -euo pipefail
 
@@ -21,7 +21,7 @@ conf_load "$CONF_FILE" || exit 1
 conf_validate || exit 1
 
 if ! command -v tmux >/dev/null 2>&1; then
-    echo "tmux não encontrado" >&2
+    echo "tmux not found" >&2
     exit 1
 fi
 
@@ -32,7 +32,7 @@ if [[ "$MODE" == "--attach" ]]; then
 fi
 
 if [[ -n "${TMUX:-}" ]]; then
-    echo "Já está dentro do tmux. Saia desta sessão e rode de novo." >&2
+    echo "Already inside tmux. Leave this session and run again." >&2
     exit 1
 fi
 
@@ -43,9 +43,9 @@ if tmux has-session -t "$SESSION" 2>/dev/null; then
 fi
 
 if [[ "$MODE" == "--console" ]]; then
-    main_cmd="bash tests/cluster/cluster.sh console; echo; echo \"[console] encerrou\"; read"
+    main_cmd="bash tests/cluster/cluster.sh console; echo; echo \"[console] exited\"; read"
 else
-    main_cmd="CLUSTER_WATCH=1 bash tests/cluster/run.sh $(printf '%q' "$MODE"); echo; echo \"[harness] encerrou com \$?\"; read"
+    main_cmd="CLUSTER_WATCH=1 bash tests/cluster/run.sh $(printf '%q' "$MODE"); echo; echo \"[harness] exited with \$?\"; read"
 fi
 
 status_cmd='while true; do clear; bash tests/cluster/cluster.sh status 2>&1; sleep 3; done'
@@ -55,10 +55,10 @@ tail_cmd() {
     printf '%s' "echo $(printf '%q' "=== $title ==="); exec tail -n +1 -F -- $(printf '%q' "$file")"
 }
 
-# Um tail por cliente da máquina, com o nome na frente de cada linha.
+# One tail per client on the machine, with the name prefixed to each line.
 clients_cmd() {
     local h="$1" name cmd=""
-    cmd="echo $(printf '%q' "=== clientes de $h ($(clients_on_host "$h" | wc -l)) ==="); "
+    cmd="echo $(printf '%q' "=== clients of $h ($(clients_on_host "$h" | wc -l)) ==="); "
     while read -r name; do
         [[ -n "$name" ]] || continue
         cmd+="( tail -n 0 -F -- $(printf '%q' "$LOG_DIR/$name.log") 2>/dev/null | sed -u 's/^/[$name] /' ) & "
@@ -67,14 +67,14 @@ clients_cmd() {
     printf '%s' "$cmd"
 }
 
-tmux new-session -d -s "$SESSION" -n fluxo -x 200 -y 60 -c "$ROOT" "$main_cmd"
-tmux select-pane -t "$SESSION:fluxo" -T "harness"
-tmux split-window -h -t "$SESSION:fluxo" -c "$ROOT" "$status_cmd"
-tmux select-pane -t "$SESSION:fluxo.1" -T "estado"
-tmux select-pane -t "$SESSION:fluxo.0"
-tmux select-layout -t "$SESSION:fluxo" main-vertical
+tmux new-session -d -s "$SESSION" -n flow -x 200 -y 60 -c "$ROOT" "$main_cmd"
+tmux select-pane -t "$SESSION:flow" -T "harness"
+tmux split-window -h -t "$SESSION:flow" -c "$ROOT" "$status_cmd"
+tmux select-pane -t "$SESSION:flow.1" -T "status"
+tmux select-pane -t "$SESSION:flow.0"
+tmux select-layout -t "$SESSION:flow" main-vertical
 
-# Janela com um painel por Super Peer.
+# Window with one pane per Super Peer.
 first=1
 for name in "${NODE_LIST[@]}"; do
     title="$name@${NODE_HOST[$name]} $(node_endpoint "$name")"
@@ -89,32 +89,32 @@ for name in "${NODE_LIST[@]}"; do
 done
 tmux select-layout -t "$SESSION:sps" tiled
 
-# Janela com um painel por máquina, juntando os clientes dela.
+# Window with one pane per machine, combining its clients.
 first=1
 for h in "${HOST_LIST[@]}"; do
     [[ -n "$(clients_on_host "$h")" ]] || continue
     if ((first)); then
-        tmux new-window -t "$SESSION" -n clientes -c "$ROOT" "$(clients_cmd "$h")"
+        tmux new-window -t "$SESSION" -n clients -c "$ROOT" "$(clients_cmd "$h")"
         first=0
     else
-        tmux split-window -t "$SESSION:clientes" -c "$ROOT" "$(clients_cmd "$h")"
-        tmux select-layout -t "$SESSION:clientes" tiled
+        tmux split-window -t "$SESSION:clients" -c "$ROOT" "$(clients_cmd "$h")"
+        tmux select-layout -t "$SESSION:clients" tiled
     fi
-    tmux select-pane -t "$SESSION:clientes" -T "clientes@$h"
+    tmux select-pane -t "$SESSION:clients" -T "clients@$h"
 done
-((first)) || tmux select-layout -t "$SESSION:clientes" tiled
+((first)) || tmux select-layout -t "$SESSION:clients" tiled
 
-# Console para digitar comandos enquanto o cenário roda.
+# Console for typing commands while the scenario runs.
 if [[ "$MODE" != "--console" ]]; then
     tmux new-window -t "$SESSION" -n console -c "$ROOT" "bash tests/cluster/cluster.sh console; read"
 fi
 
 tmux set-option -t "$SESSION" pane-border-status top
 tmux set-option -t "$SESSION" pane-border-format ' #{pane_title} '
-tmux select-window -t "$SESSION:fluxo"
+tmux select-window -t "$SESSION:flow"
 
 if [[ -t 1 ]]; then
     exec tmux attach -t "$SESSION"
 fi
 
-echo "Sessão $SESSION pronta. Anexe com: tmux attach -t $SESSION"
+echo "Session $SESSION ready. Attach with: tmux attach -t $SESSION"

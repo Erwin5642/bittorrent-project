@@ -25,7 +25,7 @@ int main(int argc, char **argv) {
       {NULL, 0, NULL, 0},
   };
 
-  /* Vale para todas as threads: send em socket fechado nao derruba o processo. */
+  /* Applies to all threads: send on a closed socket must not kill the process. */
   signal(SIGPIPE, SIG_IGN);
   setvbuf(stdout, NULL, _IONBF, 0);
 

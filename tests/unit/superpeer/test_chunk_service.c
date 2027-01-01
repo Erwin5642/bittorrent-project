@@ -15,7 +15,7 @@
 
 /**
  * @file test_chunk_service.c
- * @brief Super Peer servindo LOOKUP e chunks: ausente, gravacao e leitura.
+ * @brief Super Peer serving LOOKUP and chunks: missing, write and read.
  */
 
 #define TEST_PORT 56221
@@ -80,7 +80,7 @@ static int store_meta(const file_metadata_t *meta) {
   return r.status == NET_OK && r.header.msg_type == ACK;
 }
 
-/* Os chunks ficam na pasta deste Super Peer, data/storage/<porta>. */
+/* Chunks live in this Super Peer's folder, data/storage/<port>. */
 static void cleanup_object(const char *root, const uint8_t object_id[NODE_ID_SIZE]) {
   char path[STORAGE_PATH_MAX];
   char dir[STORAGE_PATH_MAX];
@@ -111,16 +111,16 @@ static void test_service(void) {
 
   memset(g_self.bytes, 0x42, sizeof g_self.bytes);
   reply = malloc(MAX_DATA_PAYLOAD_SZ);
-  expect(reply != NULL, "buffer de resposta");
+  expect(reply != NULL, "reply buffer");
   if (!reply)
     return;
-  expect(start_superpeer(&sp) == 1, "superpeer sobe");
-  expect(pthread_create(&th, NULL, run_superpeer, &sp) == 0, "thread de accept");
+  expect(start_superpeer(&sp) == 1, "superpeer starts");
+  expect(pthread_create(&th, NULL, run_superpeer, &sp) == 0, "accept thread");
 
-  n = lookup_pack("nao-existe.txt", lookup, sizeof lookup);
+  n = lookup_pack("missing.txt", lookup, sizeof lookup);
   expect(n > 0 && exchange(LOOKUP, lookup, (uint32_t)n, reply, MAX_DATA_PAYLOAD_SZ, &r),
-         "LOOKUP enviado");
-  expect(r.status == NET_OK && r.header.msg_type == ERROR, "LOOKUP de nome ausente -> ERROR");
+         "LOOKUP sent");
+  expect(r.status == NET_OK && r.header.msg_type == ERROR, "LOOKUP of missing name -> ERROR");
 
   metadata_init(&meta);
   memset(meta.object_id, 0x11, sizeof meta.object_id);
@@ -130,42 +130,42 @@ static void test_service(void) {
   meta.version = 1;
   memcpy(meta.owner.bytes, g_self.bytes, NODE_ID_SIZE);
   meta.chunk_hashes = malloc(METADATA_CHUNK_HASH_SIZE);
-  expect(meta.chunk_hashes != NULL, "hash do chunk");
+  expect(meta.chunk_hashes != NULL, "chunk hash");
   if (meta.chunk_hashes)
     memset(meta.chunk_hashes, 0x22, METADATA_CHUNK_HASH_SIZE);
-  expect(store_meta(&meta) == 1, "STORE aceito");
+  expect(store_meta(&meta) == 1, "STORE accepted");
 
   expect(download_req_pack(meta.object_id, 0, req, sizeof req) > 0, "DOWNLOAD_REQ pack");
   expect(exchange(DOWNLOAD_REQ, req, DOWNLOAD_REQ_WIRE_SIZE, reply, MAX_DATA_PAYLOAD_SZ, &r),
-         "DOWNLOAD_REQ de chunk ausente enviado");
-  expect(r.status == NET_OK && r.header.msg_type == ERROR, "chunk ausente -> ERROR");
+         "DOWNLOAD_REQ for missing chunk sent");
+  expect(r.status == NET_OK && r.header.msg_type == ERROR, "missing chunk -> ERROR");
 
   n = download_rep_pack(meta.object_id, 0, (uint32_t)sizeof chunk, chunk, (uint32_t)sizeof chunk,
                         rep, sizeof rep);
   expect(n > 0 && exchange(DOWNLOAD_REP, rep, (uint32_t)n, reply, MAX_DATA_PAYLOAD_SZ, &r),
-         "DOWNLOAD_REP enviado");
-  expect(r.status == NET_OK && r.header.msg_type == ACK, "chunk gravado -> ACK");
+         "DOWNLOAD_REP sent");
+  expect(r.status == NET_OK && r.header.msg_type == ACK, "chunk written -> ACK");
 
   if (exchange(DOWNLOAD_REQ, req, DOWNLOAD_REQ_WIRE_SIZE, reply, MAX_DATA_PAYLOAD_SZ, &r)) {
-    expect(r.status == NET_OK && r.header.msg_type == DOWNLOAD_REP, "DOWNLOAD_REQ devolve o chunk");
+    expect(r.status == NET_OK && r.header.msg_type == DOWNLOAD_REP, "DOWNLOAD_REQ returns the chunk");
     expect(download_rep_unpack(object_id, &index, &plain, &comp, &comp_len, reply,
                                r.header.pl_size) == 1,
-           "resposta desempacotada");
-    expect(index == 0 && plain == sizeof chunk && comp_len == sizeof chunk, "tamanhos da resposta");
-    expect(comp && memcmp(comp, chunk, sizeof chunk) == 0, "bytes do chunk");
+           "reply unpacked");
+    expect(index == 0 && plain == sizeof chunk && comp_len == sizeof chunk, "reply sizes");
+    expect(comp && memcmp(comp, chunk, sizeof chunk) == 0, "chunk bytes");
   } else {
-    expect(0, "DOWNLOAD_REQ apos a gravacao");
+    expect(0, "DOWNLOAD_REQ after the write");
   }
 
-  expect(download_req_pack(meta.object_id, 9, req, sizeof req) > 0, "indice fora da faixa");
+  expect(download_req_pack(meta.object_id, 9, req, sizeof req) > 0, "index out of range");
   expect(exchange(DOWNLOAD_REQ, req, DOWNLOAD_REQ_WIRE_SIZE, reply, MAX_DATA_PAYLOAD_SZ, &r),
-         "DOWNLOAD_REQ indice 9 enviado");
-  expect(r.status == NET_OK && r.header.msg_type == ERROR, "indice inexistente -> ERROR");
+         "DOWNLOAD_REQ index 9 sent");
+  expect(r.status == NET_OK && r.header.msg_type == ERROR, "nonexistent index -> ERROR");
 
   n = lookup_pack("fixture.txt", lookup, sizeof lookup);
   expect(n > 0 && exchange(LOOKUP, lookup, (uint32_t)n, reply, MAX_DATA_PAYLOAD_SZ, &r),
-         "LOOKUP do nome publicado");
-  expect(r.status == NET_OK && r.header.msg_type == STORE, "LOOKUP responde STORE");
+         "LOOKUP of the published name");
+  expect(r.status == NET_OK && r.header.msg_type == STORE, "LOOKUP answers STORE");
 
   cleanup_object(sp.storage_root, meta.object_id);
   metadata_release(&meta);

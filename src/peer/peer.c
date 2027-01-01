@@ -1,8 +1,8 @@
 /*
- * peer.c — cliente P2P de linha de comando (CP1).
- * Carrega a config, gera o NodeID, conecta a um Super Peer, envia uma mensagem
- * de controle (ping/join/leave) e imprime a resposta. Exercita a ponta cliente
- * do protocolo definido em protocol.c/network.c.
+ * peer.c — command-line P2P client (CP1).
+ * Loads the config, generates the NodeID, connects to a Super Peer, sends a control
+ * message (ping/join/leave) and prints the reply. Exercises the client side
+ * of the protocol defined in protocol.c/network.c.
  */
 #include <netinet/in.h>
 
@@ -33,7 +33,7 @@ typedef struct {
 } cmd_entry_t;
 
 
-/* Comandos aceitos na CLI mapeados para o tipo de mensagem correspondente. */
+/* CLI commands mapped to the corresponding message type. */
 static const cmd_entry_t cmd_table[] = {
     { "ping",  PING  },
     { "join",  JOIN  },
@@ -57,7 +57,7 @@ typedef struct peer_t{
 	node_type_t type;
 }peer_t;
 
-/* Carrega o .conf, gera UUID+NodeID e preenche o peer_t. Retorna 1 em sucesso. */
+/* Loads the .conf, generates UUID+NodeID and fills the peer_t. Returns 1 on success. */
 int peer_init(peer_t* peer, const char *conf_path){
 	node_config_t cfg;
 	node_uuid_t uuid;
@@ -98,7 +98,7 @@ int peer_init(peer_t* peer, const char *conf_path){
 #define PEER_CONF "config/peer1.conf"
 #define STORAGE_ROOT "storage"
 
-/* Host/porta do Super Peer: --port explicito, senao o primeiro bootstrap que conectar. */
+/* Super Peer host/port: explicit --port, otherwise the first bootstrap that connects. */
 static int peer_endpoint(const node_config_t *cfg, const char *host_opt, long port_opt,
                          char *host_out, size_t host_cap, uint16_t *port_out) {
 	int i;
@@ -129,7 +129,7 @@ static int peer_endpoint(const node_config_t *cfg, const char *host_opt, long po
 	return 0;
 }
 
-/* Registra o metadado no Super Peer. 1 so com ACK. */
+/* Registers the metadata with the Super Peer. 1 only on ACK. */
 static int store_to_superpeer(const peer_t *self, const char *host, uint16_t port,
                               const file_metadata_t *meta) {
 	size_t wire;
@@ -143,7 +143,7 @@ static int store_to_superpeer(const peer_t *self, const char *host, uint16_t por
 
 	wire = metadata_wire_size(meta->chunk_count);
 	if (wire == 0 || wire > sizeof payload) {
-		fprintf(stderr, "STORE: metadado nao cabe no payload\n");
+		fprintf(stderr, "STORE: metadata does not fit in the payload\n");
 		return 0;
 	}
 	if (metadata_pack(meta, payload, sizeof payload) != (ssize_t)wire)
@@ -151,7 +151,7 @@ static int store_to_superpeer(const peer_t *self, const char *host, uint16_t por
 
 	fd = net_connect(host, port);
 	if (fd < 0) {
-		fprintf(stderr, "STORE: nao conectou ao Super Peer %s:%u\n", host, port);
+		fprintf(stderr, "STORE: could not connect to Super Peer %s:%u\n", host, port);
 		return 0;
 	}
 
@@ -169,20 +169,20 @@ static int store_to_superpeer(const peer_t *self, const char *host, uint16_t por
 			printf("RX %s\n", message_type_name(r.header.msg_type));
 			ok = 1;
 		} else {
-			fprintf(stderr, "STORE: Super Peer recusou o metadado\n");
+			fprintf(stderr, "STORE: Super Peer rejected the metadata\n");
 		}
 	}
 	net_close(fd);
 	return ok;
 }
 
-/* Modo sessão: a identidade nasce uma vez e vale para todos os comandos. */
+/* Session mode: the identity is created once and applies to all commands. */
 static int g_session = 0;
 static int g_have_identity = 0;
 static peer_t g_identity;
 static node_config_t g_identity_cfg;
 
-/* Identidade do peer: usa o .conf se houver, senão gera um NodeID efêmero. */
+/* Peer identity: uses the .conf if present, otherwise generates an ephemeral NodeID. */
 static void peer_identity(peer_t *self, node_config_t *cfg, const char *conf) {
 	node_uuid_t uuid;
 	const char *path = conf ? conf : PEER_CONF;
@@ -196,7 +196,7 @@ static void peer_identity(peer_t *self, node_config_t *cfg, const char *conf) {
 	if (peer_init(self, path) && node_config_load(path, cfg))
 		goto done;
 
-	/* Sem config: identidade efêmera, sem bootstrap. */
+	/* No config: ephemeral identity, no bootstrap. */
 	memset(cfg, 0, sizeof *cfg);
 	memset(self, 0, sizeof *self);
 	self->type = PEER;
@@ -211,7 +211,7 @@ done:
 	}
 }
 
-/* Estado da transferência (CP5), uma linha por transição. */
+/* Transfer state (CP5), one line per transition. */
 static void transfer_state(const char *name, const char *state) {
 	printf("Transfer %s %s\n", name, state);
 	fflush(stdout);
@@ -225,19 +225,19 @@ static void pause_ms(long ms) {
 	nanosleep(&ts, NULL);
 }
 
-/* Tentativas de enviar os chunks a uma réplica viva. O COMMIT do STORE pode
-   chegar a ela depois do ACK, e até lá ela recusa o chunk. */
+/* Attempts to send the chunks to a live replica. The STORE COMMIT may
+   reach it after the ACK, and until then it rejects the chunk. */
 #define UPLOAD_REPLICA_TRIES 10
 #define UPLOAD_REPLICA_PAUSE_MS 200
 
-/* Envia todos os chunks a uma réplica. 1 se ela confirmou todos. */
+/* Sends all chunks to a replica. 1 if it confirmed all of them. */
 static int send_to_replica(const peer_t *self, const file_metadata_t *meta,
                            const replica_endpoint_t *r) {
 	int fd = net_connect(r->host, r->port);
 	int i;
 
 	if (fd < 0)
-		return 0; /* conexão recusada: o nó está fora, não adianta insistir */
+		return 0; /* connection refused: the node is down, no point retrying */
 	net_close(fd);
 	for (i = 0; i < UPLOAD_REPLICA_TRIES; i++) {
 		if (upload_send_chunks(r->host, r->port, &self->node_id, meta, STORAGE_ROOT))
@@ -247,7 +247,7 @@ static int send_to_replica(const peer_t *self, const file_metadata_t *meta,
 	return 0;
 }
 
-/* Subcomando: --cmd upload --file <arquivo> */
+/* Subcommand: --cmd upload --file <file> */
 static int cmd_upload(const char *file, const char *conf, const char *host_opt, long port_opt) {
 	peer_t self;
 	node_config_t cfg;
@@ -260,40 +260,40 @@ static int cmd_upload(const char *file, const char *conf, const char *host_opt, 
 	size_t h;
 
 	if (!file) {
-		fprintf(stderr, "upload: faltou --file <arquivo>\n");
+		fprintf(stderr, "upload: missing --file <file>\n");
 		return 1;
 	}
 	peer_identity(&self, &cfg, conf);
 	if (!peer_endpoint(&cfg, host_opt, port_opt, host, sizeof host, &port)) {
-		fprintf(stderr, "upload: sem Super Peer (use --port ou bootstrap no .conf)\n");
+		fprintf(stderr, "upload: no Super Peer (use --port or a bootstrap in the .conf)\n");
 		return 1;
 	}
 
-	/* errno zerado antes: se continuar 0 depois, a falha não veio de uma chamada
-	   de sistema (ex.: fragmentação) e não há motivo do SO para mostrar. */
+	/* errno cleared beforehand: if it is still 0 afterwards, the failure did not come from a
+	   system call (e.g. fragmentation) and there is no OS reason to show. */
 	errno = 0;
 	if (!upload_prepare(file, STORAGE_ROOT, &self.node_id, &meta)) {
 		int err = errno;
 
 		if (err != 0)
-			fprintf(stderr, "upload: falha ao processar %s: %s (errno %d)\n", file, strerror(err), err);
+			fprintf(stderr, "upload: failed to process %s: %s (errno %d)\n", file, strerror(err), err);
 		else
-			fprintf(stderr, "upload: falha ao processar %s\n", file);
+			fprintf(stderr, "upload: failed to process %s\n", file);
 		return 1;
 	}
 
 	upload_print_report(&meta);
 	transfer_state(meta.filename, "CREATED");
-	/* O Super Peer só aceita chunk de um registro que já está na tabela dele,
-	   então o STORE vem antes dos chunks. */
+	/* The Super Peer only accepts a chunk for a record already in its table,
+	   so the STORE comes before the chunks. */
 	if (!store_to_superpeer(&self, host, port, &meta)) {
-		fprintf(stderr, "upload: falha ao publicar %s\n", file);
+		fprintf(stderr, "upload: failed to publish %s\n", file);
 		metadata_release(&meta);
 		return 1;
 	}
 	transfer_state(meta.filename, "QUEUED");
 
-	/* Réplicas: dono do ObjectID no anel e sucessores (CP5). */
+	/* Replicas: ObjectID owner on the ring and successors (CP5). */
 	holder_count = replica_holders(host, port, &self.node_id, meta.object_id, 0, holders,
 	                               REPLICATION_FACTOR);
 	transfer_state(meta.filename, "STARTED");
@@ -302,14 +302,14 @@ static int cmd_upload(const char *file, const char *conf, const char *host_opt, 
 		if (send_to_replica(&self, &meta, &holders[h])) {
 			replicas++;
 		} else {
-			printf("Transfer %s replica %s:%u sem resposta; pulando\n", meta.filename,
+			printf("Transfer %s replica %s:%u did not respond; skipping\n", meta.filename,
 			       holders[h].host, (unsigned)holders[h].port);
 			fflush(stdout);
 		}
 	}
 	transfer_state(meta.filename, "VERIFYING");
 	if (replicas == 0) {
-		fprintf(stderr, "upload: nenhuma replica confirmou os chunks de %s\n", file);
+		fprintf(stderr, "upload: no replica confirmed the chunks of %s\n", file);
 		metadata_release(&meta);
 		return 1;
 	}
@@ -320,7 +320,7 @@ static int cmd_upload(const char *file, const char *conf, const char *host_opt, 
 	return 0;
 }
 
-/* Subcomando: --cmd download --name <nome> --output <saida> */
+/* Subcommand: --cmd download --name <name> --output <output> */
 static int cmd_download(const char *name, const char *output, const char *conf,
                         const char *host_opt, long port_opt) {
 	peer_t self;
@@ -329,24 +329,24 @@ static int cmd_download(const char *name, const char *output, const char *conf,
 	uint16_t port = 0;
 
 	if (!name || !output) {
-		fprintf(stderr, "download: faltou --name <nome> e/ou --output <saida>\n");
+		fprintf(stderr, "download: missing --name <name> and/or --output <output>\n");
 		return 1;
 	}
 	peer_identity(&self, &cfg, conf);
 	if (!peer_endpoint(&cfg, host_opt, port_opt, host, sizeof host, &port)) {
-		fprintf(stderr, "download: sem Super Peer (use --port ou bootstrap no .conf)\n");
+		fprintf(stderr, "download: no Super Peer (use --port or a bootstrap in the .conf)\n");
 		return 1;
 	}
 	if (!download_from_superpeer(host, port, &self.node_id, name, output)) {
-		fprintf(stderr, "download: falha ao baixar %s\n", name);
+		fprintf(stderr, "download: failed to download %s\n", name);
 		return 1;
 	}
 	return 0;
 }
 
-/* Subcomando (CP4): --cmd put --name <nome> --value <valor>
- * Manda PUT. O Super Peer sela a operação PUT; o valor só entra no ObjectID
- * SHA-256(nome || valor). Sai 0 só com o ACK. */
+/* Subcommand (CP4): --cmd put --name <name> --value <value>
+ * Sends PUT. The Super Peer seals the PUT operation; the value only enters the ObjectID
+ * SHA-256(name || value). Exits 0 only on ACK. */
 static int cmd_put(const char *name, const char *value, const char *conf,
                    const char *host_opt, long port_opt) {
 	peer_t self;
@@ -368,18 +368,18 @@ static int cmd_put(const char *name, const char *value, const char *conf,
 	int ok;
 
 	if (!name || !value) {
-		fprintf(stderr, "put: faltou --name <nome> e/ou --value <valor>\n");
+		fprintf(stderr, "put: missing --name <name> and/or --value <value>\n");
 		return 1;
 	}
 	name_len = strlen(name);
 	value_len = strlen(value);
 	if (name_len == 0 || name_len >= METADATA_FILENAME_MAX) {
-		fprintf(stderr, "put: --name precisa de 1 a %d caracteres\n", METADATA_FILENAME_MAX - 1);
+		fprintf(stderr, "put: --name must be 1 to %d characters\n", METADATA_FILENAME_MAX - 1);
 		return 1;
 	}
 	peer_identity(&self, &cfg, conf);
 	if (!peer_endpoint(&cfg, host_opt, port_opt, host, sizeof host, &port)) {
-		fprintf(stderr, "put: sem Super Peer (use --port ou bootstrap no .conf)\n");
+		fprintf(stderr, "put: no Super Peer (use --port or a bootstrap in the .conf)\n");
 		return 1;
 	}
 
@@ -392,7 +392,7 @@ static int cmd_put(const char *name, const char *value, const char *conf,
 	ok = sha256(concat, name_len + value_len, oid.bytes);
 	free(concat);
 	if (!ok) {
-		fprintf(stderr, "put: falha ao calcular o ObjectID\n");
+		fprintf(stderr, "put: failed to compute the ObjectID\n");
 		return 1;
 	}
 	node_id_to_hex(&oid, hex, sizeof hex);
@@ -401,12 +401,12 @@ static int cmd_put(const char *name, const char *value, const char *conf,
 
 	packed = put_request_pack(name, (const uint8_t *)value, value_len, payload, sizeof payload);
 	if (packed < 0) {
-		fprintf(stderr, "put: valor nao cabe no pedido\n");
+		fprintf(stderr, "put: value does not fit in the request\n");
 		return 1;
 	}
 	fd = net_connect(host, port);
 	if (fd < 0) {
-		fprintf(stderr, "put: nao conectou ao Super Peer %s:%u\n", host, port);
+		fprintf(stderr, "put: could not connect to Super Peer %s:%u\n", host, port);
 		return 1;
 	}
 	memset(&hdr, 0, sizeof hdr);
@@ -426,14 +426,14 @@ static int cmd_put(const char *name, const char *value, const char *conf,
 	}
 	net_close(fd);
 	if (!ok) {
-		fprintf(stderr, "put: Super Peer nao confirmou %s\n", name);
+		fprintf(stderr, "put: Super Peer did not confirm %s\n", name);
 		return 1;
 	}
 	return 0;
 }
 
-/* Subcomando (CP4): --cmd state --host <ip> --port <porta>
- * Pede GET_STATE e imprime o texto que o Super Peer montou. */
+/* Subcommand (CP4): --cmd state --host <ip> --port <port>
+ * Requests GET_STATE and prints the text the Super Peer built. */
 static int cmd_state(const char *host, long port) {
 	uint8_t frame[HEADER_SIZE];
 	uint8_t reply[MAX_CONTROL_PAYLOAD_SZ + 1];
@@ -443,7 +443,7 @@ static int cmd_state(const char *host, long port) {
 	int fd;
 
 	if (!host || port < 1 || port > 65535) {
-		fprintf(stderr, "state: faltou --host <ip> --port <porta>\n");
+		fprintf(stderr, "state: missing --host <ip> --port <port>\n");
 		return 1;
 	}
 
@@ -465,7 +465,7 @@ static int cmd_state(const char *host, long port) {
 	msg = simple_recv(fd, reply, MAX_CONTROL_PAYLOAD_SZ);
 	net_close(fd);
 	if (msg.status != NET_OK || msg.header.msg_type != GET_STATE) {
-		fprintf(stderr, "state: Super Peer nao devolveu o estado\n");
+		fprintf(stderr, "state: Super Peer did not return the state\n");
 		return 1;
 	}
 	reply[msg.header.pl_size] = '\0';
@@ -483,7 +483,7 @@ static int hex_nibble(char c) {
 	return -1;
 }
 
-/* 64 caracteres hexadecimais, sem 0x. */
+/* 64 hexadecimal characters, no 0x. */
 static int parse_object_id(const char *hex, uint8_t out[NODE_ID_SIZE]) {
 	size_t i;
 
@@ -509,7 +509,7 @@ static void print_lookup_node(const chord_peer_t *node) {
 	printf("%s:%u\n", ip, (unsigned)node->port);
 }
 
-/* Subcomando: --cmd lookup --name <arquivo> --host <ip> --port <porta> */
+/* Subcommand: --cmd lookup --name <file> --host <ip> --port <port> */
 static int cmd_lookup_name(const char *name, const char *host, long port) {
 	peer_t self;
 	node_config_t cfg;
@@ -522,7 +522,7 @@ static int cmd_lookup_name(const char *name, const char *host, long port) {
 	int fd;
 
 	if (!name || !host || port < 1 || port > 65535) {
-		fprintf(stderr, "lookup: faltou --name, --host e --port\n");
+		fprintf(stderr, "lookup: missing --name, --host and --port\n");
 		return 1;
 	}
 	peer_identity(&self, &cfg, NULL);
@@ -550,7 +550,7 @@ static int cmd_lookup_name(const char *name, const char *host, long port) {
 	return r.header.msg_type == STORE ? 0 : 1;
 }
 
-/* Subcomando: --cmd lookup --object-id <64 hex> --host <ip> --port <porta> */
+/* Subcommand: --cmd lookup --object-id <64 hex> --host <ip> --port <port> */
 static int cmd_lookup(const char *object_id, const char *host, long port) {
 	uint8_t key[NODE_ID_SIZE];
 	uint8_t frame[HEADER_SIZE + NODE_ID_SIZE];
@@ -564,11 +564,11 @@ static int cmd_lookup(const char *object_id, const char *host, long port) {
 	node_id_t self;
 
 	if (!object_id || !parse_object_id(object_id, key)) {
-		fprintf(stderr, "lookup: --object-id precisa de 64 digitos hexadecimais\n");
+		fprintf(stderr, "lookup: --object-id needs 64 hexadecimal digits\n");
 		return 1;
 	}
 	if (!host || port < 1 || port > 65535) {
-		fprintf(stderr, "lookup: faltou --host <ip> --port <porta>\n");
+		fprintf(stderr, "lookup: missing --host <ip> --port <port>\n");
 		return 1;
 	}
 
@@ -592,7 +592,7 @@ static int cmd_lookup(const char *object_id, const char *host, long port) {
 	if (msg.status != NET_OK || msg.header.msg_type != FIND_SUCCESSOR ||
 	    !chord_lookup_path_unpack(path, CHORD_LOOKUP_PATH_MAX, &count, reply, msg.header.pl_size) ||
 	    count == 0) {
-		fprintf(stderr, "lookup: Super Peer nao devolveu o caminho\n");
+		fprintf(stderr, "lookup: Super Peer did not return the path\n");
 		return 1;
 	}
 
@@ -607,7 +607,7 @@ static int cmd_lookup(const char *object_id, const char *host, long port) {
 	return 0;
 }
 
-/* Comandos de controle do CP1: ping, join e leave. Exigem host e porta. */
+/* CP1 control commands: ping, join and leave. They require host and port. */
 static int cmd_control(const char *cmd, const char *conf, const char *host, long port) {
     int32_t type;
     peer_t self;
@@ -620,7 +620,7 @@ static int cmd_control(const char *cmd, const char *conf, const char *host, long
     msg_t r;
 
     if (port == 0) {
-        fprintf(stderr, "uso: --cmd <ping|join|leave> --host <ip> --port <porta>\n");
+        fprintf(stderr, "usage: --cmd <ping|join|leave> --host <ip> --port <port>\n");
         return 1;
     }
 
@@ -628,7 +628,7 @@ static int cmd_control(const char *cmd, const char *conf, const char *host, long
 
     type = cmd_to_type(cmd);
     if (type < 0) {
-        fprintf(stderr, "cmd invalido: %s\n", cmd);
+        fprintf(stderr, "invalid cmd: %s\n", cmd);
         return 1;
     }
 
@@ -639,7 +639,7 @@ static int cmd_control(const char *cmd, const char *conf, const char *host, long
     if (fd < 0)
         return 1;
 
-    /* Monta o payload conforme o comando e envia via send_message. */
+    /* Builds the payload for the command and sends it via send_message. */
     switch (type) {
     case PING: {
         pl_header h;
@@ -678,7 +678,7 @@ static int cmd_control(const char *cmd, const char *conf, const char *host, long
     }
     printf("TX %s\n", message_type_name((uint16_t)type));
 
-    /* Le a resposta (ACK/ERROR/...) e imprime o tipo recebido. */
+    /* Reads the reply (ACK/ERROR/...) and prints the received type. */
     r = recv_message(fd, reply_payload, sizeof reply_payload, reply_struct,
                      sizeof reply_struct);
     net_close(fd);
@@ -690,9 +690,9 @@ static int cmd_control(const char *cmd, const char *conf, const char *host, long
     return 0;
 }
 
-/* ---- Modo sessão (CP6): o cliente fica aberto e lê comandos, um por linha ---- */
+/* ---- Session mode (CP6): the client stays open and reads commands, one per line ---- */
 
-/* SIGTERM e SIGINT pedem o fim da sessão; o comando em curso termina antes. */
+/* SIGTERM and SIGINT request the end of the session; the running command finishes first. */
 static volatile sig_atomic_t g_stop = 0;
 
 static void on_stop_signal(int sig) {
@@ -701,12 +701,12 @@ static void on_stop_signal(int sig) {
 }
 
 typedef struct {
-    const char *conf;  /* .conf do peer (identidade e bootstrap) */
-    const char *host;  /* Super Peer padrão, valido com port != 0 */
-    long port;         /* 0 = usar o bootstrap do .conf */
+    const char *conf;  /* peer .conf (identity and bootstrap) */
+    const char *host;  /* default Super Peer, valid when port != 0 */
+    long port;         /* 0 = use the .conf bootstrap */
 } session_t;
 
-/* Super Peer padrão da sessão: --host/--port ou o primeiro bootstrap que responder. */
+/* Session default Super Peer: --host/--port or the first bootstrap that responds. */
 static int session_endpoint(const session_t *s, char *host, size_t cap, long *port) {
     node_config_t cfg;
     uint16_t p = 0;
@@ -715,7 +715,7 @@ static int session_endpoint(const session_t *s, char *host, size_t cap, long *po
     if (s->conf)
         node_config_load(s->conf, &cfg);
     if (!peer_endpoint(&cfg, s->host, s->port, host, cap, &p)) {
-        fprintf(stderr, "sessao: sem Super Peer (use --port ou bootstrap no .conf)\n");
+        fprintf(stderr, "session: no Super Peer (use --port or a bootstrap in the .conf)\n");
         return 0;
     }
     *port = p;
@@ -732,7 +732,7 @@ static int is_port_text(const char *text, long *out) {
     return 1;
 }
 
-/* host e porta explícitos (argv[from], argv[from+1]) ou o padrão da sessão. */
+/* explicit host and port (argv[from], argv[from+1]) or the session default. */
 static int session_target(const session_t *s, int argc, char **argv, int from,
                           char *host, size_t cap, long *port) {
     if (argc == from)
@@ -741,19 +741,19 @@ static int session_target(const session_t *s, int argc, char **argv, int from,
         snprintf(host, cap, "%s", argv[from]);
         return 1;
     }
-    fprintf(stderr, "sessao: esperava [host porta] depois de %s\n", argv[0]);
+    fprintf(stderr, "session: expected [host port] after %s\n", argv[0]);
     return 0;
 }
 
 static void session_help(void) {
-    printf("Comandos:\n"
-           "  upload <arquivo>\n"
-           "  download <nome> <saida>\n"
-           "  lookup <nome|object-id>\n"
-           "  put <nome> <valor...>\n"
-           "  state [host porta]\n"
-           "  ping|join|leave [host porta]\n"
-           "  sleep <segundos>\n"
+    printf("Commands:\n"
+           "  upload <file>\n"
+           "  download <name> <output>\n"
+           "  lookup <name|object-id>\n"
+           "  put <name> <value...>\n"
+           "  state [host port]\n"
+           "  ping|join|leave [host port]\n"
+           "  sleep <seconds>\n"
            "  help | quit\n");
 }
 
@@ -766,7 +766,7 @@ static void session_sleep(long seconds) {
     }
 }
 
-/* Executa um comando já separado em tokens. Devolve o código que iria no exit. */
+/* Runs a command already split into tokens. Returns the code that would go to exit. */
 static int session_exec(const session_t *s, int argc, char **argv) {
     const char *cmd = argv[0];
     char host[INET_ADDRSTRLEN];
@@ -795,7 +795,7 @@ static int session_exec(const session_t *s, int argc, char **argv) {
             int n = snprintf(value + used, sizeof value - used, "%s%s", i > 2 ? " " : "", argv[i]);
 
             if (n < 0 || (size_t)n >= sizeof value - used) {
-                fprintf(stderr, "put: valor longo demais\n");
+                fprintf(stderr, "put: value too long\n");
                 return 1;
             }
             used += (size_t)n;
@@ -816,19 +816,19 @@ static int session_exec(const session_t *s, int argc, char **argv) {
         long seconds;
 
         if (!is_port_text(argv[1], &seconds) && strcmp(argv[1], "0") != 0) {
-            fprintf(stderr, "sleep: segundos invalidos: %s\n", argv[1]);
+            fprintf(stderr, "sleep: invalid seconds: %s\n", argv[1]);
             return 1;
         }
         session_sleep(strcmp(argv[1], "0") == 0 ? 0 : seconds);
         return 0;
     }
-    fprintf(stderr, "sessao: comando desconhecido ou argumentos errados: %s (digite help)\n", cmd);
+    fprintf(stderr, "session: unknown command or wrong arguments: %s (type help)\n", cmd);
     return 1;
 }
 
-/* Lê comandos de @p in até quit, EOF ou sinal. Cada comando termina com
-   "[done N rc=R]", que é o sinal de fim e o resultado para quem controla a sessão.
-   Com stop_on_error, o primeiro rc != 0 encerra (modo batch). */
+/* Reads commands from @p in until quit, EOF or a signal. Each command ends with
+   "[done N rc=R]", which is the end marker and the result for whoever drives the session.
+   With stop_on_error, the first rc != 0 stops the session (batch mode). */
 static int run_session(FILE *in, const session_t *s, int prompt, int stop_on_error) {
     char line[SESSION_LINE_MAX];
     char *argv[SESSION_ARGV_MAX];
@@ -856,7 +856,7 @@ static int run_session(FILE *in, const session_t *s, int prompt, int stop_on_err
             while ((c = fgetc(in)) != EOF && c != '\n')
                 ;
             seq++;
-            fprintf(stderr, "sessao: linha longa demais\n");
+            fprintf(stderr, "session: line too long\n");
             printf("[done %u rc=1]\n", seq);
             fflush(stdout);
             continue;
@@ -867,7 +867,7 @@ static int run_session(FILE *in, const session_t *s, int prompt, int stop_on_err
             continue;
         seq++;
         if (argc < 0) {
-            fprintf(stderr, "sessao: linha invalida (aspas ou tokens demais)\n");
+            fprintf(stderr, "session: invalid line (quotes or too many tokens)\n");
             rc = 1;
         } else if (strcmp(argv[0], "quit") == 0 || strcmp(argv[0], "exit") == 0) {
             break;
@@ -892,7 +892,7 @@ static int run_session(FILE *in, const session_t *s, int prompt, int stop_on_err
     return failed;
 }
 
-/* --interactive e --batch: identidade única, marcadores e laço de comandos. */
+/* --interactive and --batch: single identity, markers and command loop. */
 static int start_session(const char *conf, const char *host, long port,
                          const char *batch_file, int keep_going) {
     session_t s;
@@ -906,7 +906,7 @@ static int start_session(const char *conf, const char *host, long port,
     memset(&sa, 0, sizeof sa);
     sa.sa_handler = on_stop_signal;
     sigemptyset(&sa.sa_mask);
-    /* sem SA_RESTART: o fgets parado em leitura volta com EINTR e a sessão fecha */
+    /* no SA_RESTART: a blocked fgets returns with EINTR and the session closes */
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGINT, &sa, NULL);
 
@@ -916,7 +916,7 @@ static int start_session(const char *conf, const char *host, long port,
     if (batch_file && strcmp(batch_file, "-") != 0) {
         in = fopen(batch_file, "r");
         if (!in) {
-            fprintf(stderr, "batch: nao abriu %s\n", batch_file);
+            fprintf(stderr, "batch: could not open %s\n", batch_file);
             return 1;
         }
     }
@@ -937,7 +937,7 @@ static int start_session(const char *conf, const char *host, long port,
 int main(int argc, char* argv[]){
 	const char *cmd  = NULL;
 
-	/* Peer fechado devolve EPIPE no send; nao mata o processo. */
+	/* A closed peer returns EPIPE on send; it does not kill the process. */
 	signal(SIGPIPE, SIG_IGN);
 
     const char *host = "127.0.0.1";
@@ -986,38 +986,38 @@ int main(int argc, char* argv[]){
             char *end;
             port = strtol(optarg, &end, 10);
             if (*end != '\0' || port < 1 || port > 65535) {
-                fprintf(stderr, "porta invalida: %s\n", optarg);
+                fprintf(stderr, "invalid port: %s\n", optarg);
                 return 1;
             }
             break;
         }
         default:
-            fprintf(stderr, "uso: %s --cmd <upload|download|put|state|ping|join|leave|lookup> ...\n"
-                            "     %s --interactive | --batch <arquivo|-> [--keep-going] [--config <conf>] [--port <porta>]\n",
+            fprintf(stderr, "usage: %s --cmd <upload|download|put|state|ping|join|leave|lookup> ...\n"
+                            "     %s --interactive | --batch <file|-> [--keep-going] [--config <conf>] [--port <port>]\n",
                     argv[0], argv[0]);
             return 1;
         }
     }
 
-    /* Modo sessão (CP6): fica aberto lendo comandos da stdin ou de um arquivo. */
+    /* Session mode (CP6): stays open reading commands from stdin or a file. */
     if (interactive || batch_file) {
         if (interactive && batch_file) {
-            fprintf(stderr, "use --interactive ou --batch, nao os dois\n");
+            fprintf(stderr, "use --interactive or --batch, not both\n");
             return 1;
         }
         if (cmd) {
-            fprintf(stderr, "--cmd nao se combina com --interactive/--batch\n");
+            fprintf(stderr, "--cmd cannot be combined with --interactive/--batch\n");
             return 1;
         }
         return start_session(conf, host, port, batch_file, keep_going);
     }
 
     if (!cmd) {
-        fprintf(stderr, "uso: %s --cmd <upload|download|put|state|ping|join|leave|lookup> ...\n", argv[0]);
+        fprintf(stderr, "usage: %s --cmd <upload|download|put|state|ping|join|leave|lookup> ...\n", argv[0]);
         return 1;
     }
 
-    /* Subcomandos de arquivo do CP2. Sem --port, usam o bootstrap do .conf. */
+    /* CP2 file subcommands. Without --port, they use the .conf bootstrap. */
     if (strcmp(cmd, "upload") == 0)
         return cmd_upload(file, conf, host, port);
     if (strcmp(cmd, "download") == 0)
@@ -1032,6 +1032,6 @@ int main(int argc, char* argv[]){
     if (strcmp(cmd, "state") == 0)
         return cmd_state(host, port);
 
-    /* Comandos de controle do CP1 (ping/join/leave) exigem host/porta. */
+    /* CP1 control commands (ping/join/leave) require host/port. */
     return cmd_control(cmd, conf, host, port);
 }

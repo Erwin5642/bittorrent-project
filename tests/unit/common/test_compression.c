@@ -6,14 +6,14 @@
 
 /**
  * @file test_compression.c
- * @brief Testes do wrapper LZ4: round-trip, limites e erros.
+ * @brief Tests for the LZ4 wrapper: round-trip, bounds and errors.
  */
 
-/* Comprime e descomprime devolve exatamente o buffer original. */
+/* Compressing then decompressing returns exactly the original buffer. */
 static void test_round_trip(void) {
-  const char *msg = "bittorrent-project checkpoint 2: pipeline de arquivos "
-                    "arquivo -> SHA-256 -> fragmentacao -> LZ4 -> checksum -> "
-                    "transferencia; texto repetido texto repetido texto.";
+  const char *msg = "bittorrent-project checkpoint 2: file pipeline "
+                    "file -> SHA-256 -> fragmentation -> LZ4 -> checksum -> "
+                    "transfer; repeated text repeated text text.";
   size_t in_len = strlen(msg);
   uint8_t comp[512];
   uint8_t back[512];
@@ -21,7 +21,7 @@ static void test_round_trip(void) {
   size_t back_len = 0;
 
   expect(lz4_compress_bound(in_len) > 0, "compress_bound > 0");
-  expect(lz4_compress_bound(in_len) <= sizeof comp, "buffer comporta o bound");
+  expect(lz4_compress_bound(in_len) <= sizeof comp, "buffer fits the bound");
 
   expect(lz4_compress((const uint8_t *)msg, in_len, comp, sizeof comp,
                       &comp_len) == COMP_OK,
@@ -31,10 +31,10 @@ static void test_round_trip(void) {
   expect(lz4_decompress(comp, comp_len, back, sizeof back, &back_len) == COMP_OK,
          "lz4_decompress OK");
   expect(back_len == in_len, "back_len == in_len");
-  expect(memcmp(msg, back, in_len) == 0, "conteudo identico ao original");
+  expect(memcmp(msg, back, in_len) == 0, "content identical to original");
 }
 
-/* Dado altamente redundante deve comprimir para menos que o original. */
+/* Highly redundant data must compress to less than the original. */
 static void test_compresses_redundant(void) {
   uint8_t in[4096];
   uint8_t comp[8192];
@@ -42,11 +42,11 @@ static void test_compresses_redundant(void) {
 
   memset(in, 'A', sizeof in);
   expect(lz4_compress(in, sizeof in, comp, sizeof comp, &comp_len) == COMP_OK,
-         "compress de bloco redundante OK");
-  expect(comp_len < sizeof in, "comprime dado redundante");
+         "compress of redundant block OK");
+  expect(comp_len < sizeof in, "compresses redundant data");
 }
 
-/* Argumentos inválidos e buffers curtos retornam COMP_ERROR sem crash. */
+/* Invalid arguments and short buffers return COMP_ERROR without crashing. */
 static void test_error_paths(void) {
   uint8_t in[64];
   uint8_t comp[128];
@@ -56,22 +56,22 @@ static void test_error_paths(void) {
   memset(in, 0x5A, sizeof in);
 
   expect(lz4_compress(NULL, sizeof in, comp, sizeof comp, &out_len) == COMP_ERROR,
-         "compress rejeita in NULL");
+         "compress rejects NULL in");
   expect(lz4_compress(in, 0, comp, sizeof comp, &out_len) == COMP_ERROR,
-         "compress rejeita in_len 0");
+         "compress rejects in_len 0");
   expect(lz4_compress(in, sizeof in, tiny, sizeof tiny, &out_len) == COMP_ERROR,
-         "compress rejeita out_cap insuficiente");
+         "compress rejects insufficient out_cap");
   expect(lz4_compress_bound(0) == 0, "compress_bound(0) == 0");
 }
 
 /*
- * Truncar a entrada comprimida é detectado pela descompressão "safe".
- * Observação: o formato de bloco do LZ4 não tem checksum, então virar um byte
- * isolado nem sempre é detectável — a integridade de conteúdo do pipeline vem
- * do SHA-256 por chunk e do CRC32 do framing, não do LZ4.
+ * Truncating the compressed input is detected by "safe" decompression.
+ * Note: the LZ4 block format has no checksum, so flipping a single byte
+ * is not always detectable; content integrity in the pipeline comes
+ * from the per-chunk SHA-256 and the framing CRC32, not from LZ4.
  */
 static void test_truncated_input(void) {
-  const char *msg = "conteudo qualquer para comprimir e depois truncar no fio";
+  const char *msg = "arbitrary content to compress and then truncate on the wire";
   size_t in_len = strlen(msg);
   uint8_t comp[256];
   uint8_t back[256];
@@ -80,11 +80,11 @@ static void test_truncated_input(void) {
 
   expect(lz4_compress((const uint8_t *)msg, in_len, comp, sizeof comp,
                       &comp_len) == COMP_OK,
-         "compress para teste de truncamento");
-  expect(comp_len > 1, "comprimido tem mais de 1 byte");
+         "compress for truncation test");
+  expect(comp_len > 1, "compressed output has more than 1 byte");
   expect(lz4_decompress(comp, comp_len - 1, back, sizeof back, &back_len) ==
              COMP_ERROR,
-         "decompress rejeita entrada truncada");
+         "decompress rejects truncated input");
 }
 
 int main(void) {

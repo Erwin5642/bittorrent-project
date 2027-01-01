@@ -1,8 +1,8 @@
 /*
- * compression.c — wrapper de compressão LZ4 (bloco único).
- * Isola a dependência da liblz4 do resto do código, como node.c faz com o
- * OpenSSL. O formato de bloco do LZ4 não guarda o tamanho original; o
- * descompressor recebe a capacidade de saída de quem chama.
+ * compression.c — LZ4 compression wrapper (single block).
+ * Isolates the liblz4 dependency from the rest of the code, as node.c does
+ * with OpenSSL. The LZ4 block format does not store the original size; the
+ * decompressor takes the output capacity from the caller.
  */
 #include <limits.h>
 #include <stddef.h>
@@ -12,7 +12,7 @@
 
 #include "../../include/common/compression.h"
 
-/* A API do LZ4 usa int para tamanhos; recusa entradas que não caibam. */
+/* The LZ4 API uses int for sizes; rejects inputs that do not fit. */
 size_t lz4_compress_bound(size_t in_len) {
 	if (in_len == 0 || in_len > (size_t)LZ4_MAX_INPUT_SIZE)
 		return 0;
@@ -30,7 +30,7 @@ int lz4_compress(const uint8_t *in, size_t in_len, uint8_t *out, size_t out_cap,
 
 	written = LZ4_compress_default((const char *)in, (char *)out, (int)in_len,
 	                               (int)out_cap);
-	if (written <= 0) /* 0 = não coube em out_cap */
+	if (written <= 0) /* 0 = did not fit in out_cap */
 		return COMP_ERROR;
 
 	*out_len = (size_t)written;
@@ -48,7 +48,7 @@ int lz4_decompress(const uint8_t *in, size_t in_len, uint8_t *out, size_t out_ca
 
 	produced = LZ4_decompress_safe((const char *)in, (char *)out, (int)in_len,
 	                               (int)out_cap);
-	if (produced < 0) /* dados corrompidos ou out_cap insuficiente */
+	if (produced < 0) /* corrupted data or out_cap too small */
 		return COMP_ERROR;
 
 	*out_len = (size_t)produced;

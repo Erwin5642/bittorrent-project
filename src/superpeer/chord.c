@@ -3,7 +3,7 @@
 
 #include <string.h>
 
-_Static_assert(CHORD_R == CHORD_SUCCESSORS_MAX, "CHORD_R e o teto do fio divergem");
+_Static_assert(CHORD_R == CHORD_SUCCESSORS_MAX, "CHORD_R and the wire limit differ");
 
 static void chord_node_clear(chord_node_t *node) {
   memset(node, 0, sizeof *node);

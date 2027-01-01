@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Teste de hole punching TCP entre duas máquinas, usando o servidor de rendezvous.
+"""TCP hole punching test between two machines, using the rendezvous server.
 
-Cada máquina roda o script com um rótulo diferente, ao mesmo tempo:
+Each machine runs the script at the same time with a different label:
 
-    python3 nat-probe.py 13.184.245.205:7000 ana
-    python3 nat-probe.py 13.184.245.205:7000 beto
+    python3 nat-probe.py 13.184.245.205:7000 alice
+    python3 nat-probe.py 13.184.245.205:7000 bob
 
-Como funciona: o script escolhe uma porta local P e, SEMPRE a partir dela, (1) pergunta ao
-rendezvous qual endereço externo o NAT deu a P, (2) descobre o endereço externo do outro e
-(3) tenta conectar nele a partir de P, enquanto escuta em P. Os dois lados fazendo isso ao
-mesmo tempo é o "simultaneous open" do TCP. Só usa a biblioteca padrão do Python 3.
+How it works: the script picks a local port P and, ALWAYS from that port, (1) asks the
+rendezvous which external address the NAT gave P, (2) discovers the other side's external address
+and (3) tries to connect to it from P, while listening on P. Both sides doing this at the
+same time is the TCP "simultaneous open". Uses only the Python 3 standard library.
 
-Saída: "PUNCH OK" se uma conexão TCP direta foi aberta e as duas pontas trocaram uma mensagem.
-Código de saída: 0 ok, 1 falhou, 2 uso errado.
+Output: "PUNCH OK" if a direct TCP connection was opened and both ends exchanged a message.
+Exit code: 0 ok, 1 failed, 2 wrong usage.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ import time
 
 
 def make_socket(port: int = 0) -> socket.socket:
-    """Socket TCP que pode compartilhar a porta local (escuta + conexões de saída)."""
+    """TCP socket that can share the local port (listening + outgoing connections)."""
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     if hasattr(socket, "SO_REUSEPORT"):
@@ -36,7 +36,7 @@ def make_socket(port: int = 0) -> socket.socket:
 
 
 def ask_rendezvous(server: tuple[str, int], port: int, line: str, timeout: float = 5.0) -> list[str]:
-    """Manda um comando ao rendezvous A PARTIR da porta local `port` e devolve as linhas até END."""
+    """Sends a command to the rendezvous FROM local port `port` and returns the lines up to END."""
     s = make_socket(port)
     s.settimeout(timeout)
     try:
@@ -64,23 +64,23 @@ def log(msg: str) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("rendezvous", help="host:porta do servidor de rendezvous")
-    ap.add_argument("label", help="nome desta máquina (diferente em cada ponta)")
-    ap.add_argument("--timeout", type=float, default=90, help="segundos até desistir (padrão 90)")
-    ap.add_argument("--local-port", type=int, default=0, help="porta local P (padrão: uma livre)")
+    ap.add_argument("rendezvous", help="host:port of the rendezvous server")
+    ap.add_argument("label", help="name of this machine (different on each end)")
+    ap.add_argument("--timeout", type=float, default=90, help="seconds before giving up (default 90)")
+    ap.add_argument("--local-port", type=int, default=0, help="local port P (default: a free one)")
     args = ap.parse_args()
     try:
         server = parse_addr(args.rendezvous)
         server = (socket.gethostbyname(server[0]), server[1])
     except (ValueError, OSError) as exc:
-        print(f"rendezvous inválido: {exc}", file=sys.stderr)
+        print(f"invalid rendezvous: {exc}", file=sys.stderr)
         return 2
 
-    # Reserva a porta P e deixa uma escuta nela: o SYN do outro lado pode chegar antes do nosso.
+    # Reserves port P and listens on it: the other side's SYN may arrive before ours.
     listener = make_socket(args.local_port)
     listener.listen(8)
     port = listener.getsockname()[1]
-    log(f"porta local P = {port}")
+    log(f"local port P = {port}")
 
     done = threading.Event()
     result: dict = {}
@@ -99,8 +99,8 @@ def main() -> int:
                 conn, addr = listener.accept()
             except (socket.timeout, OSError):
                 continue
-            log(f"conexão ACEITA de {addr[0]}:{addr[1]}")
-            finish(conn, f"aceita de {addr[0]}:{addr[1]}")
+            log(f"connection ACCEPTED from {addr[0]}:{addr[1]}")
+            finish(conn, f"accepted from {addr[0]}:{addr[1]}")
 
     def connect_loop(peer: tuple[str, int]) -> None:
         attempts = 0
@@ -115,8 +115,8 @@ def main() -> int:
                 result["last_error"] = errno.errorcode.get(exc.errno or 0, str(exc))
                 time.sleep(0.3)
                 continue
-            log(f"conexão ABERTA para {peer[0]}:{peer[1]} (tentativa {attempts})")
-            finish(s, f"aberta para {peer[0]}:{peer[1]} na tentativa {attempts}")
+            log(f"connection OPENED to {peer[0]}:{peer[1]} (attempt {attempts})")
+            finish(s, f"opened to {peer[0]}:{peer[1]} on attempt {attempts}")
             return
         result["attempts"] = attempts
 
@@ -129,49 +129,49 @@ def main() -> int:
         try:
             lines = ask_rendezvous(server, port, f"PROBE {args.label}")
         except OSError as exc:
-            log(f"rendezvous inacessível: {exc}")
+            log(f"rendezvous unreachable: {exc}")
             time.sleep(2)
             continue
         if not lines or not lines[0].startswith("OK "):
-            log(f"resposta inesperada do rendezvous: {lines}")
+            log(f"unexpected rendezvous response: {lines}")
             time.sleep(2)
             continue
         external = lines[0][3:]
         if external != my_external:
             if my_external:
-                log(f"ATENÇÃO: a porta externa mudou entre consultas ({my_external} -> {external}); "
-                    "o NAT não mantém o mapeamento de P (ruim para punching)")
+                log(f"WARNING: the external port changed between queries ({my_external} -> {external}); "
+                    "the NAT does not keep the mapping for P (bad for punching)")
             my_external = external
             _, ext_port = parse_addr(external)
-            log(f"endereço externo de P: {external}  ("
-                + ("o NAT PRESERVA a porta" if ext_port == port else "o NAT REMAPEIA a porta") + ")")
+            log(f"external address of P: {external}  ("
+                + ("the NAT PRESERVES the port" if ext_port == port else "the NAT REMAPS the port") + ")")
         for l in lines[1:]:
             parts = l.split()
             if len(parts) == 3 and parts[0] == "PEER":
                 peer = parse_addr(parts[2])
                 if peer not in punching:
                     punching.add(peer)
-                    log(f"par '{parts[1]}' em {parts[2]}: tentando conectar a partir de P")
+                    log(f"peer '{parts[1]}' at {parts[2]}: trying to connect from P")
                     threading.Thread(target=connect_loop, args=(peer,), daemon=True).start()
         if not punching:
-            log("esperando o outro lado rodar o script…")
+            log("waiting for the other side to run the script…")
         done.wait(2.0)
 
     conn = result.get("conn")
     if conn is None:
         done.set()
-        log(f"FALHOU depois de {args.timeout:.0f} s. Último erro de conexão: {result.get('last_error', 'nenhum')}")
-        log("Possíveis causas: o outro lado não rodou ao mesmo tempo, NAT simétrico, ou o NAT bloqueia TCP de entrada.")
+        log(f"FAILED after {args.timeout:.0f} s. Last connection error: {result.get('last_error', 'none')}")
+        log("Possible causes: the other side did not run at the same time, symmetric NAT, or the NAT blocks inbound TCP.")
         return 1
 
     try:
         conn.settimeout(5)
         conn.sendall(f"HELLO {args.label}\n".encode())
         data = conn.recv(256).decode(errors="replace").strip()
-        log(f"PUNCH OK: conexão TCP direta {result['how']}; o outro lado disse: {data!r}")
+        log(f"PUNCH OK: direct TCP connection {result['how']}; the other side said: {data!r}")
         return 0
     except OSError as exc:
-        log(f"a conexão abriu mas a troca de mensagem falhou: {exc}")
+        log(f"the connection opened but the message exchange failed: {exc}")
         return 1
     finally:
         conn.close()

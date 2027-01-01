@@ -104,7 +104,7 @@ static void member_from_gossip(member_t *dst, const gossip_member_t *src) {
   dst->version = src->version;
 }
 
-/* Insere se o NodeID e o endereço ainda não existem. Não reescreve linha velha. */
+/* Inserts if the NodeID and address do not exist yet. Does not overwrite an old row. */
 static int insert_gossip_row(member_table_t *table, const gossip_member_t *row) {
   member_t member;
   node_id_t id;
@@ -218,7 +218,7 @@ int member_apply_gossip(member_table_t *table, const node_id_t *self_id, const n
   return 1;
 }
 
-/* Copia a tabela para o fio. A própria linha sai ALIVE, com o relógio de agora. */
+/* Copies the table to the wire. The node's own row goes out ALIVE, with the current clock. */
 static unsigned gossip_snapshot(const member_table_t *table, const node_id_t *self_id,
                                 gossip_member_t *out, unsigned cap) {
   size_t i;
@@ -321,8 +321,8 @@ void member_table_print(const member_table_t *table) {
   }
 }
 
-/* Contrato C6: o registro de um ObjectID mudou (COMMIT ou IST); o cache o esquece.
-   Não imprime nada: roda logo depois do apply, entre as linhas do 2PC. */
+/* C6 contract: the record of an ObjectID changed (COMMIT or IST); the cache drops it.
+   Prints nothing: runs right after the apply, between the 2PC lines. */
 static void superpeer_lfu_invalidate(struct superpeer *sp,
                                      const uint8_t object_id[METADATA_OBJECT_ID_SIZE]) {
   if (sp) {
@@ -355,8 +355,8 @@ int superpeer_init(superpeer_t *sp, const char *conf_path, uint16_t port, const 
     fprintf(stderr, "superpeer_init: type must be superpeer\n");
     return 0;
   }
-  /* Roster (CP4): a coluna `prioridade` decide a eleição Bully. Sem roster
-     (C1/C2), a tabela fica vazia e a eleição cai no NodeID. */
+  /* Roster (CP4): the `priority` column decides the Bully election. Without a roster
+     (C1/C2), the table stays empty and the election falls back to the NodeID. */
   if (roster_name[0] &&
       !node_roster_priorities(conf_path, sp->roster, CONFIG_ROSTER_MAX, &sp->roster_count)) {
     sp->roster_count = 0;
@@ -375,9 +375,9 @@ int superpeer_init(superpeer_t *sp, const char *conf_path, uint16_t port, const 
 
   sp->cfg = cfg;
 
-  /* Cada Super Peer grava os próprios chunks (CP5). Com uma pasta só, todos os
-     processos da mesma máquina leriam os chunks uns dos outros e a réplica
-     não seria observável. storage_put_chunk cria só o último nível. */
+  /* Each Super Peer stores its own chunks (CP5). With a single folder, every
+     process on the same machine would read each other's chunks and replication
+     would not be observable. storage_put_chunk creates only the last level. */
   snprintf(sp->storage_root, sizeof sp->storage_root, "data/storage/%u", (unsigned)cfg.port);
   mkdir("data", 0777);
   mkdir("data/storage", 0777);
@@ -409,8 +409,8 @@ int superpeer_init(superpeer_t *sp, const char *conf_path, uint16_t port, const 
     return 0;
   }
 
-  /* Estado de coordenação (CP4): começa sem coordenador conhecido, como FOLLOWER.
-     A eleição Bully no boot decide o líder inicial. */
+  /* Coordination state (CP4): starts with no known coordinator, as FOLLOWER.
+     The Bully election at boot decides the initial leader. */
   memset(&sp->coordinator_id, 0, sizeof sp->coordinator_id);
   sp->has_coordinator = 0;
   sp->coord_role = COORD_FOLLOWER;
@@ -551,7 +551,7 @@ int superpeer_handle_join(superpeer_t *sp, const pl_header *hdr, const join_t *j
   return 1;
 }
 
-/* Saída de verificação do CP2: File, Size, ObjectID, Chunks, Chunk i. */
+/* CP2 verification output: File, Size, ObjectID, Chunks, Chunk i. */
 static void metadata_record_print(const file_metadata_t *meta) {
   node_id_t id;
   char hex[NODE_ID_HEX_SIZE];
@@ -679,7 +679,7 @@ static void sleep_ms(unsigned ms) {
   nanosleep(&ts, NULL);
 }
 
-/** Chunks ficam no storage do processo; o peer só guarda o metadado na tabela. */
+/** Chunks live in the process storage; the peer only keeps the metadata in the table. */
 
 typedef struct {
   superpeer_t *sp;
@@ -687,7 +687,7 @@ typedef struct {
   struct sockaddr_in peer_addr;
 } conn_job_t;
 
-/* Tamanho original do chunk `index` a partir do tamanho do arquivo. */
+/* Original size of chunk `index`, derived from the file size. */
 static uint32_t chunk_plain_len(const file_metadata_t *meta, uint32_t index) {
   uint64_t off;
   uint64_t remain;
@@ -701,7 +701,7 @@ static uint32_t chunk_plain_len(const file_metadata_t *meta, uint32_t index) {
   return (uint32_t)remain;
 }
 
-/* Envia um payload cru (STORE ou DOWNLOAD_REP) como resposta. */
+/* Sends a raw payload (STORE or DOWNLOAD_REP) as the reply. */
 static int send_raw(int fd, const pl_header *req, const node_id_t *self, uint16_t type,
                     const uint8_t *payload, uint32_t len) {
   uint8_t *buf;
@@ -717,7 +717,7 @@ static int send_raw(int fd, const pl_header *req, const node_id_t *self, uint16_
   return rc;
 }
 
-/* LOOKUP: nome -> STORE com o metadado, ou erro. Quem chama segura metadata_lock. */
+/* LOOKUP: name -> STORE with the metadata, or an error. The caller holds metadata_lock. */
 static int superpeer_handle_lookup(superpeer_t *sp, const uint8_t *payload, size_t payload_len,
                                    uint8_t *out, size_t out_cap, size_t *out_len, error_t *err) {
   char name[METADATA_FILENAME_MAX];
@@ -735,7 +735,7 @@ static int superpeer_handle_lookup(superpeer_t *sp, const uint8_t *payload, size
     fill_join_error(err, 1, "malformed LOOKUP payload");
     return 0;
   }
-  /* Metadata Cache (CP5): o hit responde com o registro guardado, sem ler a hash table. */
+  /* Metadata Cache (CP5): a hit answers with the cached record, without reading the hash table. */
   if (lfu_get(&sp->metadata_cache, name, out, out_cap, out_len, &freq) == 1) {
     printf("cache hit\nLFU frequency %llu\n", (unsigned long long)freq);
     fflush(stdout);
@@ -764,7 +764,7 @@ static int superpeer_handle_lookup(superpeer_t *sp, const uint8_t *payload, size
   return 1;
 }
 
-/* DOWNLOAD_REP entrante: grava o bloco LZ4 e responde ACK. */
+/* Incoming DOWNLOAD_REP: stores the LZ4 block and replies ACK. */
 static int superpeer_handle_chunk_put(superpeer_t *sp, const pl_header *hdr, const uint8_t *payload,
                                       size_t payload_len, ack_t *ack, error_t *err) {
   uint8_t object_id[METADATA_OBJECT_ID_SIZE];
@@ -797,7 +797,7 @@ static int superpeer_handle_chunk_put(superpeer_t *sp, const pl_header *hdr, con
   return 1;
 }
 
-/* DOWNLOAD_REQ: devolve o bloco gravado, ainda comprimido. */
+/* DOWNLOAD_REQ: returns the stored block, still compressed. */
 static int superpeer_handle_chunk_get(superpeer_t *sp, const uint8_t *payload, size_t payload_len,
                                       uint8_t *out, size_t out_cap, size_t *out_len, error_t *err) {
   uint8_t object_id[METADATA_OBJECT_ID_SIZE];
@@ -1029,14 +1029,14 @@ static void handle_connection(superpeer_t *sp, int conn, struct sockaddr_in peer
     }
     free(reply);
   } else if (msg.header.msg_type == HEARTBEAT){
-	/* RX de heartbeat (CP3): so atualiza o emissor, nao responde (fire-and-forget). */
+	/* Heartbeat RX (CP3): only updates the sender, does not reply (fire-and-forget). */
 	node_id_t sender;
 	memcpy(&sender, msg.header.src_node, NODE_ID_SIZE);
 	pthread_mutex_lock(&sp->members_lock);
 	for(size_t i = 0; i<sp->members.count; i++){
 		if(node_id_cmp(&sp->members.entries[i].id, &sender) == 0){
 			sp->members.entries[i].last_heartbeat = (time_t)time(NULL);
-			sp->members.entries[i].state = MEMBER_ALIVE; /* revive de SUSPECT se o silencio tinha sido so uma falsa suspeita */
+			sp->members.entries[i].state = MEMBER_ALIVE; /* revive from SUSPECT if the silence was only a false suspicion */
 			break;
 		}
 	}
@@ -1076,15 +1076,15 @@ static void handle_connection(superpeer_t *sp, int conn, struct sockaddr_in peer
       }
     }
   } else if (msg.header.msg_type == ELECTION) {
-	/* RX ELECTION (CP4): vem de um no de prioridade menor. Responde OK e pede a
-	   propria eleicao (este no, sendo superior, pode vencer). */
+	/* RX ELECTION (CP4): comes from a lower-priority node. Replies OK and requests its
+	   own election (this node, being higher, may win). */
 	send_ok(conn, &sp->self_id);
 	pthread_mutex_lock(&sp->coord_lock);
 	sp->election_needed = 1;
 	pthread_mutex_unlock(&sp->coord_lock);
   } else if (msg.header.msg_type == COORDINATOR) {
-	/* RX COORDINATOR (CP4): registra o novo lider e vira FOLLOWER (ou LEADER se o
-	   anuncio for o proprio NodeID). */
+	/* RX COORDINATOR (CP4): records the new leader and becomes FOLLOWER (or LEADER if the
+	   announcement carries its own NodeID). */
 	node_id_t leader;
 	char leader_hex[NODE_ID_HEX_SIZE];
 	memcpy(&leader, msg.header.src_node, NODE_ID_SIZE);
@@ -1166,8 +1166,8 @@ static void handle_connection(superpeer_t *sp, int conn, struct sockaddr_in peer
       }
     }
   } else if (msg.header.msg_type == GET_STATE) {
-    /* GET_STATE (CP4): texto pronto para o `--cmd state`. LogIndex é o
-       último índice aplicado; em seguida vêm os nomes da hash table. */
+    /* GET_STATE (CP4): ready-made text for `--cmd state`. LogIndex is the
+       last applied index; the hash table names follow. */
     char text[MAX_CONTROL_PAYLOAD_SZ];
     size_t len = 0;
     size_t i;
@@ -1186,7 +1186,7 @@ static void handle_connection(superpeer_t *sp, int conn, struct sockaddr_in peer
       if (w > 0 && (size_t)w < sizeof text) {
         len = (size_t)w;
       }
-      /* Métricas do Metadata Cache (CP5): a taxa de miss é o complemento. */
+      /* Metadata Cache metrics (CP5): the miss rate is the complement. */
       lfu_stats(&sp->metadata_cache, &hits, &misses, &evictions);
       w = snprintf(text + len, sizeof text - len,
                    "Cache hits %llu misses %llu evictions %llu hit rate %llu%%\n",
@@ -1205,7 +1205,7 @@ static void handle_connection(superpeer_t *sp, int conn, struct sockaddr_in peer
         w = snprintf(text + len, sizeof text - len, "%s v%u\n", slot->meta.filename,
                      (unsigned)slot->meta.version);
         if (w < 0 || (size_t)w >= sizeof text - len) {
-          break; /* não cabe no teto de controle: corta a lista */
+          break; /* does not fit the control limit: truncate the list */
         }
         len += (size_t)w;
       }
@@ -1266,22 +1266,22 @@ static void *connection_worker(void *arg) {
 }
 
 /*
- * Thread de heartbeat (CP3): roda para sempre, detached, junto do accept loop.
- * Cada despertar (1s) faz duas coisas sobre a membership table:
- *   1. Julga: compara 'now - last_heartbeat' de cada membro contra
- *      HEARTBEAT_TIMEOUT_SEC (15s) e rebaixa quem ficou em silencio para
- *      MEMBER_SUSPECT. O retorno a MEMBER_ALIVE acontece no RX de HEARTBEAT,
- *      em handle_connection. A promocao SUSPECT->FAILED sai do Gossip, quando
- *      outro Super Peer concorda.
- *   2. Envia: a cada HEARTBEAT_SEC (5s) emite um batimento para os demais
- *      Super Peers ainda considerados vivos (node_type == SUPERPEER e
+ * Heartbeat thread (CP3): runs forever, detached, alongside the accept loop.
+ * Each wake-up (1s) does two things on the membership table:
+ *   1. Judge: compares 'now - last_heartbeat' of each member against
+ *      HEARTBEAT_TIMEOUT_SEC (15s) and demotes silent members to
+ *      MEMBER_SUSPECT. The return to MEMBER_ALIVE happens on HEARTBEAT RX,
+ *      in handle_connection. The SUSPECT->FAILED promotion comes from Gossip, when
+ *      another Super Peer agrees.
+ *   2. Send: every HEARTBEAT_SEC (5s) emits a heartbeat to the other
+ *      Super Peers still considered alive (node_type == SUPERPEER and
  *      state != MEMBER_FAILED).
- * O julgamento acontece a cada 1s (mais fino que o envio, 5s) para garantir
- * que a transicao para SUSPECT seja detectada bem antes do timeout do
- * harness do professor (FAILURE_TIMEOUT_SEC + 3s).
- * Os alvos do envio sao copiados para 'targets' ainda dentro de members_lock;
- * o envio em si (net_connect/send_heartbeat, bloqueante) roda depois do
- * unlock, para nao travar JOIN/LEAVE/STORE/etc. enquanto conecta.
+ * Judging happens every 1s (finer than sending, 5s) to ensure
+ * the transition to SUSPECT is detected well before the timeout of the
+ * test harness (FAILURE_TIMEOUT_SEC + 3s).
+ * Send targets are copied into 'targets' while still inside members_lock;
+ * the send itself (net_connect/send_heartbeat, blocking) runs after the
+ * unlock, so JOIN/LEAVE/STORE/etc. are not blocked while connecting.
  */
 static void *heartbeat_worker(void *arg) {
 	superpeer_t* sp = arg;
@@ -1296,8 +1296,8 @@ static void *heartbeat_worker(void *arg) {
 		member_t targets[MEMBER_TABLE_MAX_SIZE];
 		size_t target_count = 0;
 
-		/* Snapshot do coordenador antes do members_lock: coord_lock e members_lock
-		   nunca sao tomados juntos (ordem de lock). */
+		/* Coordinator snapshot before members_lock: coord_lock and members_lock
+		   are never taken together (lock order). */
 		node_id_t coord_id;
 		int has_coord;
 		int coord_lost = 0;
@@ -1310,7 +1310,7 @@ static void *heartbeat_worker(void *arg) {
 		for(size_t i = 0; i < sp->members.count; i++){
 			member_t* sel_member = &sp->members.entries[i];
 
-			if(node_id_cmp(&sel_member->id, &sp->self_id) == 0) continue; /* nunca se autossuspeita */
+			if(node_id_cmp(&sel_member->id, &sp->self_id) == 0) continue; /* never suspects itself */
 			time_t age = now - sel_member->last_heartbeat;
 
 			if(age >= HEARTBEAT_TIMEOUT_SEC && sel_member->state == MEMBER_ALIVE){
@@ -1320,7 +1320,7 @@ static void *heartbeat_worker(void *arg) {
 				node_id_to_hex(&sel_member->id, hex, NODE_ID_HEX_SIZE);
 				printf("SUSPECT %s %s:%d\n", hex, ip, sel_member->port);
 			}
-			/* CP4: a eleição espera o FAILED que o Gossip confirma. SUSPECT sozinho não dispara. */
+			/* CP4: the election waits for the FAILED confirmed by Gossip. SUSPECT alone does not trigger it. */
 			if(has_coord && node_id_cmp(&sel_member->id, &coord_id) == 0 && sel_member->state == MEMBER_FAILED){
 				coord_lost = 1;
 			}
@@ -1356,8 +1356,8 @@ static void *heartbeat_worker(void *arg) {
 	return NULL;
 }
 
-/* Ajusta o timeout de recepcao do socket, para a RPC de eleicao nao travar
-   esperando OK de um no superior que caiu (honra ELECTION_TIMEOUT_SEC / RNF-010). */
+/* Sets the socket receive timeout so the election RPC does not block
+   waiting for an OK from a higher node that went down (honors ELECTION_TIMEOUT_SEC / RNF-010). */
 static void set_recv_timeout(int fd, int seconds) {
 	struct timeval tv;
 
@@ -1366,8 +1366,8 @@ static void set_recv_timeout(int fd, int seconds) {
 	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
 }
 
-/* Prioridade Bully (CP4): coluna `prioridade` do roster, achada por IP+porta.
-   Fora do roster (ou sem roster, C1/C2) vale 0. */
+/* Bully priority (CP4): `priority` column of the roster, found by IP+port.
+   Outside the roster (or without a roster, C1/C2) it is 0. */
 static uint32_t roster_priority(const superpeer_t *sp, uint32_t ipv4, uint16_t port) {
 	for (size_t i = 0; i < sp->roster_count; i++) {
 		if (sp->roster[i].ipv4 == ipv4 && sp->roster[i].port == port) {
@@ -1377,8 +1377,8 @@ static uint32_t roster_priority(const superpeer_t *sp, uint32_t ipv4, uint16_t p
 	return 0;
 }
 
-/* Ordem da eleicao: 1 se @p m vence este no. A prioridade do roster decide e o
-   NodeID so desempata, entao sem roster tudo segue pelo NodeID. */
+/* Election order: 1 if @p m outranks this node. The roster priority decides and the
+   NodeID only breaks ties, so without a roster everything follows the NodeID. */
 static int outranks_self(const superpeer_t *sp, const member_t *m) {
 	uint32_t pm = roster_priority(sp, m->ipv4, m->port);
 	uint32_t ps = roster_priority(sp, sp->cfg.ipv4, sp->cfg.port);
@@ -1389,9 +1389,9 @@ static int outranks_self(const superpeer_t *sp, const member_t *m) {
 	return node_id_cmp(&m->id, &sp->self_id) > 0;
 }
 
-/* RPC de eleicao: envia ELECTION a um no de prioridade maior e espera o OK no mesmo
-   socket. Retorna 1 se um OK chegou (ha no superior vivo), 0 caso contrario
-   (conexao recusada, timeout ou erro). E a propria RPC que testa a vida do no. */
+/* Election RPC: sends ELECTION to a higher-priority node and waits for the OK on the same
+   socket. Returns 1 if an OK arrived (a higher node is alive), 0 otherwise
+   (connection refused, timeout or error). The RPC itself tests whether the node is alive. */
 static int election_contact(superpeer_t *sp, const member_t *higher) {
 	char ip[INET_ADDRSTRLEN];
 	uint8_t rbuf[HEADER_SIZE];
@@ -1415,8 +1415,8 @@ static int election_contact(superpeer_t *sp, const member_t *higher) {
 	return reply.status == NET_OK && reply.header.msg_type == OK;
 }
 
-/* Anuncia o coordenador eleito: COORDINATOR (unidirecional) para os demais Super
-   Peers vivos. Mesmo molde do heartbeat: snapshot sob members_lock, envio fora. */
+/* Announces the elected coordinator: COORDINATOR (one-way) to the other live Super
+   Peers. Same pattern as the heartbeat: snapshot under members_lock, send outside it. */
 static void broadcast_coordinator(superpeer_t *sp) {
 	member_t targets[MEMBER_TABLE_MAX_SIZE];
 	size_t count = 0;
@@ -1449,9 +1449,9 @@ static void broadcast_coordinator(superpeer_t *sp) {
 	}
 }
 
-/* Uma rodada de eleicao Bully. Contata os Super Peers de prioridade maior; se algum
-   responde OK, cede e espera o anuncio COORDINATOR (retorna 0). Se nenhum responde,
-   este no vence: vira COORD_LEADER, grava a si como coordenador e anuncia (retorna 1). */
+/* One round of the Bully election. Contacts the higher-priority Super Peers; if any
+   replies OK, yields and waits for the COORDINATOR announcement (returns 0). If none replies,
+   this node wins: becomes COORD_LEADER, records itself as coordinator and announces (returns 1). */
 static int start_election(superpeer_t *sp) {
 	member_t higher[MEMBER_TABLE_MAX_SIZE];
 	size_t higher_count = 0;
@@ -1466,8 +1466,8 @@ static int start_election(superpeer_t *sp) {
 	printf("ELECTION started by %s\n", hex);
 	fflush(stdout);
 
-	/* Snapshot dos nos de maior prioridade (outranks_self). Inclui ALIVE e SUSPECT:
-	   a RPC em si e o teste de vida; so FAILED/REMOVED ficam de fora. */
+	/* Snapshot of the higher-priority nodes (outranks_self). Includes ALIVE and SUSPECT:
+	   the RPC itself is the liveness test; only FAILED/REMOVED are excluded. */
 	pthread_mutex_lock(&sp->members_lock);
 	for (size_t i = 0; i < sp->members.count; i++) {
 		member_t *m = &sp->members.entries[i];
@@ -1486,7 +1486,7 @@ static int start_election(superpeer_t *sp) {
 	}
 
 	if (got_ok) {
-		/* Existe no superior vivo: cede e espera o COORDINATOR dele. */
+		/* A live higher node exists: yield and wait for its COORDINATOR. */
 		pthread_mutex_lock(&sp->coord_lock);
 		if (sp->coord_role == COORD_CANDIDATE) {
 			sp->coord_role = COORD_FOLLOWER;
@@ -1495,7 +1495,7 @@ static int start_election(superpeer_t *sp) {
 		return 0;
 	}
 
-	/* Ninguem superior respondeu: este no vence. */
+	/* No higher node replied: this node wins. */
 	pthread_mutex_lock(&sp->coord_lock);
 	sp->coordinator_id = sp->self_id;
 	sp->has_coordinator = 1;
@@ -1510,14 +1510,14 @@ static int start_election(superpeer_t *sp) {
 }
 
 /*
- * Thread de eleicao (CP4): roda para sempre, detached, junto do accept loop.
- * Dispara uma eleicao Bully quando:
- *   - ha um pedido pendente (election_needed), posto pelo detector de falhas
- *     (coordenador deixou de estar ALIVE) ou pelo RX de um ELECTION de no inferior; ou
- *   - ainda nao se conhece coordenador, passada a graca de boot
- *     (ELECTION_BOOT_GRACE_SEC), tempo para a membership povoar.
- * Quando cede a um no superior, espera COORDINATOR_WAIT_SEC pelo anuncio antes de
- * tentar de novo, para nao reiniciar a eleicao a cada tick.
+ * Election thread (CP4): runs forever, detached, alongside the accept loop.
+ * Triggers a Bully election when:
+ *   - there is a pending request (election_needed), set by the failure detector
+ *     (coordinator is no longer ALIVE) or by the RX of an ELECTION from a lower node; or
+ *   - no coordinator is known yet, after the boot grace period
+ *     (ELECTION_BOOT_GRACE_SEC), giving the membership time to fill.
+ * When it yields to a higher node, waits COORDINATOR_WAIT_SEC for the announcement before
+ * trying again, so the election is not restarted on every tick.
  */
 static void *election_worker(void *arg) {
 	superpeer_t *sp = arg;
@@ -1714,7 +1714,7 @@ static int rpc_closest(superpeer_t *sp, const chord_node_t *dest, const node_id_
   return 1;
 }
 
-/* Caminho do lookup iterativo. O primeiro nó é este processo; o último é o dono. */
+/* Iterative lookup path. The first node is this process; the last is the owner. */
 static int lookup_path(superpeer_t *sp, const node_id_t *key, chord_node_t *path, unsigned cap,
                        unsigned *count) {
   chord_node_t current;
@@ -1939,7 +1939,7 @@ static int rpc_notify(superpeer_t *sp, const chord_node_t *dest) {
   return msg.status == NET_OK && msg.header.msg_type == ACK;
 }
 
-/* Sucessor igual a si mesmo: o predecessor dele já está na memória, sem socket. */
+/* Successor equals self: its predecessor is already in memory, no socket needed. */
 static void stabilize(superpeer_t *sp) {
   chord_node_t self;
   chord_node_t succ;
@@ -2018,7 +2018,7 @@ static int rpc_ping(superpeer_t *sp, const chord_node_t *dest) {
   return msg.status == NET_OK && msg.header.msg_type == PONG;
 }
 
-/* Predecessor igual a si mesmo não abre socket. Sem PONG, o campo fica vazio. */
+/* A predecessor equal to self opens no socket. Without a PONG, the field stays empty. */
 static void check_predecessor(superpeer_t *sp) {
   chord_node_t pred;
 
@@ -2044,7 +2044,7 @@ static void log_finger(unsigned index, const chord_node_t *node) {
   fflush(stdout);
 }
 
-/* Um índice por vez. Se self+2^i ainda cabe em (self, finger anterior], copia sem socket. */
+/* One index at a time. If self+2^i still fits in (self, previous finger], copies without a socket. */
 static void fix_one_finger(superpeer_t *sp, unsigned index) {
   chord_node_t self;
   chord_node_t previous;
@@ -2127,7 +2127,7 @@ static void *chord_maintenance(void *arg) {
   return NULL;
 }
 
-/* Um vizinho por vez, em rodízio. A cópia da tabela sai com o lock solto antes do socket. */
+/* One neighbor at a time, round-robin. The table copy is taken and the lock released before the socket. */
 static int gossip_pick_neighbor(superpeer_t *sp, unsigned *cursor, member_t *out,
                                 gossip_member_t *rows, unsigned *row_count) {
   size_t i;
@@ -2241,8 +2241,8 @@ int superpeer_run(superpeer_t *sp) {
     return 0;
   }
 
-  /* Sem shutdown gracioso: o harness usa kill -9. Falha ao criar uma thread
-   * não impede o accept. */
+  /* No graceful shutdown: the harness uses kill -9. Failing to create a thread
+   * does not prevent accept. */
   if (pthread_create(&hb, NULL, heartbeat_worker, sp) == 0) {
     pthread_detach(hb);
   }

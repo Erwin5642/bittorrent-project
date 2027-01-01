@@ -15,9 +15,9 @@ void expect(int cond, const char *msg) {
 
 int test_report(void) {
   if (g_failed) {
-    fprintf(stderr, "%d/%d testes falharam\n", g_failed, g_ran);
+    fprintf(stderr, "%d/%d tests failed\n", g_failed, g_ran);
     return 1;
   }
-  printf("%d testes ok\n", g_ran);
+  printf("%d tests ok\n", g_ran);
   return 0;
 }

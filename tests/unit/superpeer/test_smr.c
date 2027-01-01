@@ -12,7 +12,7 @@
 
 /**
  * @file test_smr.c
- * @brief Testes do operation log, sem passar pelo harness de checkpoint.
+ * @brief Tests for the operation log, without going through the checkpoint harness.
  */
 
 static void fill_id(uint8_t id[METADATA_OBJECT_ID_SIZE], uint8_t seed) {
@@ -118,7 +118,7 @@ static int seal_entry(smr_entry_t *entry, smr_op_t op, uint64_t index, uint32_t 
 }
 
 /**
- * @brief O checksum é estável e muda quando o comando muda.
+ * @brief The checksum is stable and changes when the command changes.
  */
 static void test_checksum_covers_command(void) {
   smr_entry_t entry;
@@ -127,22 +127,22 @@ static void test_checksum_covers_command(void) {
   uint8_t again[SMR_CHECKSUM_SIZE];
 
   fill_id(id, 4);
-  expect(seal_entry(&entry, SMR_OP_PUT, 3, 2, "c4-file", id, NULL) == 1, "sela");
-  expect(smr_entry_checksum_ok(&entry) == 1, "checksum fecha");
+  expect(seal_entry(&entry, SMR_OP_PUT, 3, 2, "c4-file", id, NULL) == 1, "seals");
+  expect(smr_entry_checksum_ok(&entry) == 1, "checksum matches");
   memcpy(first, entry.checksum, SMR_CHECKSUM_SIZE);
-  expect(smr_entry_seal_checksum(&entry) == 1, "sela de novo");
+  expect(smr_entry_seal_checksum(&entry) == 1, "seals again");
   memcpy(again, entry.checksum, SMR_CHECKSUM_SIZE);
-  expect(memcmp(first, again, SMR_CHECKSUM_SIZE) == 0, "o mesmo comando gera o mesmo digest");
+  expect(memcmp(first, again, SMR_CHECKSUM_SIZE) == 0, "same command yields the same digest");
 
   entry.version = 9;
-  expect(smr_entry_seal_checksum(&entry) == 1, "sela com outra versao");
-  expect(memcmp(first, entry.checksum, SMR_CHECKSUM_SIZE) != 0, "versao entra no digest");
-  expect(smr_entry_seal_checksum(NULL) == 0, "sela nulo");
-  expect(smr_entry_checksum_ok(NULL) == 0, "confere nulo");
+  expect(smr_entry_seal_checksum(&entry) == 1, "seals with another version");
+  expect(memcmp(first, entry.checksum, SMR_CHECKSUM_SIZE) != 0, "version is part of the digest");
+  expect(smr_entry_seal_checksum(NULL) == 0, "seal null");
+  expect(smr_entry_checksum_ok(NULL) == 0, "check null");
 }
 
 /**
- * @brief STORE vai e volta no fio. Checksum adulterado não reconstrói a entrada.
+ * @brief STORE round-trips on the wire. A tampered checksum does not rebuild the entry.
  */
 static void test_pack_unpack_roundtrip(void) {
   smr_entry_t entry;
@@ -153,34 +153,34 @@ static void test_pack_unpack_roundtrip(void) {
 
   meta = make_meta(6, "wire.bin", 7, 2);
   raw = malloc((size_t)LOG_APPEND_PREFIX + METADATA_PAYLOAD_MAX);
-  expect(raw != NULL, "buffer do fio");
-  expect(seal_entry(&entry, SMR_OP_STORE, 1, 7, "wire.bin", meta.object_id, &meta) == 1, "sela STORE");
+  expect(raw != NULL, "wire buffer");
+  expect(seal_entry(&entry, SMR_OP_STORE, 1, 7, "wire.bin", meta.object_id, &meta) == 1, "seal STORE");
   n = log_append_pack(&entry, raw, (size_t)LOG_APPEND_PREFIX + METADATA_PAYLOAD_MAX);
-  expect(n > LOG_APPEND_PREFIX, "STORE carrega o metadata");
+  expect(n > LOG_APPEND_PREFIX, "STORE carries the metadata");
   memset(&back, 0, sizeof back);
   expect(log_append_unpack(&back, raw, (size_t)n) == 1, "unpack");
-  expect(back.log_index == 1 && back.version == 7 && back.operation == SMR_OP_STORE, "prefixo");
-  expect(back.stored.chunk_count == 2 && back.stored.size == meta.size, "corpo");
-  expect(back.stored.chunk_hashes != meta.chunk_hashes, "hashes do fio sao outra copia");
-  expect(back.stored.chunk_hashes[0] == meta.chunk_hashes[0], "primeiro hash");
-  expect(smr_entry_checksum_ok(&back) == 1, "digest do unpack");
+  expect(back.log_index == 1 && back.version == 7 && back.operation == SMR_OP_STORE, "prefix");
+  expect(back.stored.chunk_count == 2 && back.stored.size == meta.size, "body");
+  expect(back.stored.chunk_hashes != meta.chunk_hashes, "wire hashes are another copy");
+  expect(back.stored.chunk_hashes[0] == meta.chunk_hashes[0], "first hash");
+  expect(smr_entry_checksum_ok(&back) == 1, "unpack digest");
   metadata_release(&back.stored);
 
   raw[69] ^= 0xff;
-  expect(log_append_unpack(&back, raw, (size_t)n) == 0, "checksum adulterado falha");
-  expect(log_append_pack(NULL, raw, 8) == -1, "pack nulo");
-  expect(log_append_unpack(NULL, raw, (size_t)n) == 0, "unpack nulo");
+  expect(log_append_unpack(&back, raw, (size_t)n) == 0, "tampered checksum fails");
+  expect(log_append_pack(NULL, raw, 8) == -1, "null pack");
+  expect(log_append_unpack(NULL, raw, (size_t)n) == 0, "null unpack");
 
-  expect(seal_entry(&entry, SMR_OP_DELETE, 2, 1, "wire.bin", meta.object_id, NULL) == 1, "sela DELETE");
+  expect(seal_entry(&entry, SMR_OP_DELETE, 2, 1, "wire.bin", meta.object_id, NULL) == 1, "seal DELETE");
   n = log_append_pack(&entry, raw, (size_t)LOG_APPEND_PREFIX + METADATA_PAYLOAD_MAX);
-  expect(n == LOG_APPEND_PREFIX, "DELETE nao leva metadata");
+  expect(n == LOG_APPEND_PREFIX, "DELETE carries no metadata");
 
   metadata_release(&meta);
   free(raw);
 }
 
 /**
- * @brief Apply segue o índice. Replay não escreve de novo. Buraco e checksum ruim param.
+ * @brief Apply follows the index. Replay does not write again. A hole or bad checksum stops it.
  */
 static void test_apply_order_replay_gap_and_delete(void) {
   smr_log_t *log = calloc(1, sizeof *log);
@@ -192,41 +192,41 @@ static void test_apply_order_replay_gap_and_delete(void) {
 
   metadata_table_init(table);
   meta = make_meta(8, "a.pdf", 4, 1);
-  expect(seal_entry(&entry, SMR_OP_STORE, 1, 4, "a.pdf", meta.object_id, &meta) == 1, "sela 1");
-  expect(smr_log_apply(log, table, &entry) == 1, "aplica 1");
+  expect(seal_entry(&entry, SMR_OP_STORE, 1, 4, "a.pdf", meta.object_id, &meta) == 1, "seal 1");
+  expect(smr_log_apply(log, table, &entry) == 1, "apply 1");
   found = metadata_table_find_name(table, "a.pdf");
-  expect(found != NULL && found->version == 4, "versao selada permanece");
-  expect(log->count == 1 && log->last_applied == 1, "log andou");
-  expect(log->entries[0].stored.chunk_hashes != meta.chunk_hashes, "o log copiou os hashes");
+  expect(found != NULL && found->version == 4, "sealed version remains");
+  expect(log->count == 1 && log->last_applied == 1, "log advanced");
+  expect(log->entries[0].stored.chunk_hashes != meta.chunk_hashes, "log copied the hashes");
   saved = meta.chunk_hashes[0];
   meta.chunk_hashes[0] ^= 0xff;
-  expect(log->entries[0].stored.chunk_hashes[0] == saved, "a copia do log nao segue o caller");
+  expect(log->entries[0].stored.chunk_hashes[0] == saved, "log copy does not follow the caller");
 
   entry.checksum[0] ^= 0xff;
-  expect(smr_log_apply(log, table, &entry) == 1, "indice velho e no-op mesmo com checksum ruim");
-  expect(log->count == 1, "replay nao duplica");
+  expect(smr_log_apply(log, table, &entry) == 1, "old index is a no-op even with bad checksum");
+  expect(log->count == 1, "replay does not duplicate");
   entry.checksum[0] ^= 0xff;
 
-  expect(seal_entry(&entry, SMR_OP_STORE, 3, 5, "a.pdf", meta.object_id, &meta) == 1, "sela buraco");
-  expect(smr_log_apply(log, table, &entry) == 0, "buraco nao aplica");
-  expect(log->last_applied == 1 && found->version == 4, "buraco nao avanca nem a versao");
+  expect(seal_entry(&entry, SMR_OP_STORE, 3, 5, "a.pdf", meta.object_id, &meta) == 1, "seal hole");
+  expect(smr_log_apply(log, table, &entry) == 0, "hole is not applied");
+  expect(log->last_applied == 1 && found->version == 4, "hole does not advance even the version");
 
-  expect(seal_entry(&entry, SMR_OP_UPDATE, 2, 4, "a.pdf", meta.object_id, &meta) == 1, "sela update");
+  expect(seal_entry(&entry, SMR_OP_UPDATE, 2, 4, "a.pdf", meta.object_id, &meta) == 1, "seal update");
   entry.checksum[1] ^= 0x5a;
-  expect(smr_log_apply(log, table, &entry) == 0, "checksum divergente nao aplica");
-  expect(log->count == 1, "falha nao ocupa slot");
+  expect(smr_log_apply(log, table, &entry) == 0, "mismatched checksum is not applied");
+  expect(log->count == 1, "failure does not occupy a slot");
 
-  expect(seal_entry(&entry, SMR_OP_UPDATE, 2, 4, "b.pdf", meta.object_id, &meta) == 1, "sela mesma versao");
-  expect(smr_log_apply(log, table, &entry) == 1, "update aplica");
+  expect(seal_entry(&entry, SMR_OP_UPDATE, 2, 4, "b.pdf", meta.object_id, &meta) == 1, "seal same version");
+  expect(smr_log_apply(log, table, &entry) == 1, "update applies");
   found = metadata_table_find_name(table, "b.pdf");
-  expect(found != NULL && found->version == 4, "install nao soma de novo");
-  expect(metadata_table_find_name(table, "a.pdf") == NULL, "nome antigo sai");
+  expect(found != NULL && found->version == 4, "install does not add again");
+  expect(metadata_table_find_name(table, "a.pdf") == NULL, "old name removed");
 
-  expect(seal_entry(&entry, SMR_OP_DELETE, 3, 5, "b.pdf", meta.object_id, NULL) == 1, "sela delete");
-  expect(smr_log_apply(log, table, &entry) == 1, "delete aplica");
-  expect(metadata_table_find_id(table, meta.object_id) == NULL, "object id saiu");
-  expect(log->count == 3 && log->last_applied == 3, "delete fica no log");
-  expect(smr_log_apply(NULL, table, &entry) == 0, "apply nulo");
+  expect(seal_entry(&entry, SMR_OP_DELETE, 3, 5, "b.pdf", meta.object_id, NULL) == 1, "seal delete");
+  expect(smr_log_apply(log, table, &entry) == 1, "delete applies");
+  expect(metadata_table_find_id(table, meta.object_id) == NULL, "object id removed");
+  expect(log->count == 3 && log->last_applied == 3, "delete stays in the log");
+  expect(smr_log_apply(NULL, table, &entry) == 0, "null apply");
 
   metadata_release(&meta);
   smr_log_shutdown(log);
@@ -236,7 +236,7 @@ static void test_apply_order_replay_gap_and_delete(void) {
 }
 
 /**
- * @brief install grava a versão recebida. put soma um na chave que já existe.
+ * @brief install stores the received version. put adds one to a key that already exists.
  */
 static void test_install_keeps_version(void) {
   metadata_table_t *table = malloc(sizeof *table);
@@ -245,22 +245,22 @@ static void test_install_keeps_version(void) {
 
   metadata_table_init(table);
   meta = make_meta(3, "v.pdf", 3, 0);
-  expect(metadata_table_install(table, &meta) == 1, "install novo");
+  expect(metadata_table_install(table, &meta) == 1, "new install");
   meta.version = 3;
   set_name(meta.filename, "v2.pdf");
-  expect(metadata_table_install(table, &meta) == 1, "install da mesma chave");
+  expect(metadata_table_install(table, &meta) == 1, "install of the same key");
   found = metadata_table_find_id(table, meta.object_id);
-  expect(found != NULL && found->version == 3, "versao nao soma");
-  expect(metadata_table_put(table, &meta) == 1, "put da mesma chave");
+  expect(found != NULL && found->version == 3, "version does not add");
+  expect(metadata_table_put(table, &meta) == 1, "put of the same key");
   found = metadata_table_find_id(table, meta.object_id);
-  expect(found != NULL && found->version == 4, "put soma um");
+  expect(found != NULL && found->version == 4, "put adds one");
   metadata_release(&meta);
   metadata_table_clear(table);
   free(table);
 }
 
 /**
- * @brief PUT usa SHA-256(nome || valor) e não guarda o valor.
+ * @brief PUT uses SHA-256(name || value) and does not store the value.
  */
 static void test_propose_put(void) {
   superpeer_t *sp = new_sp();
@@ -270,34 +270,34 @@ static void test_propose_put(void) {
   const uint8_t value[] = {'v', '1'};
   const uint8_t other[] = {'v', '2'};
 
-  expect(sp != NULL, "aloca superpeer");
+  expect(sp != NULL, "allocates superpeer");
   expect(smr_propose_put(sp, "c4-file", value, sizeof value) == 1, "put");
-  expect(object_id_of("c4-file", value, sizeof value, expect_id) == 1, "digest do par");
+  expect(object_id_of("c4-file", value, sizeof value, expect_id) == 1, "pair digest");
   found = metadata_table_find_name(&sp->metadata, "c4-file");
-  expect(found != NULL && found->version == 1 && found->chunk_count == 0 && found->size == 0, "registro sintetico");
+  expect(found != NULL && found->version == 1 && found->chunk_count == 0 && found->size == 0, "synthetic record");
   expect(found != NULL && memcmp(found->object_id, expect_id, METADATA_OBJECT_ID_SIZE) == 0, "object id");
-  expect(sp->smr.count == 1 && sp->smr.entries[0].operation == SMR_OP_PUT, "operacao PUT");
+  expect(sp->smr.count == 1 && sp->smr.entries[0].operation == SMR_OP_PUT, "PUT operation");
 
-  expect(smr_propose_put(sp, "c4-file", value, sizeof value) == 1, "mesmo par de novo");
+  expect(smr_propose_put(sp, "c4-file", value, sizeof value) == 1, "same pair again");
   found = metadata_table_find_id(&sp->metadata, expect_id);
-  expect(found != NULL && found->version == 2, "segunda versao");
-  expect(sp->smr.last_applied == 2, "indice 2");
+  expect(found != NULL && found->version == 2, "second version");
+  expect(sp->smr.last_applied == 2, "index 2");
 
-  expect(object_id_of("c4-file", other, sizeof other, other_id) == 1, "digest do outro valor");
-  expect(memcmp(expect_id, other_id, METADATA_OBJECT_ID_SIZE) != 0, "valor diferente muda o id");
-  expect(smr_propose_put(sp, "c4-file", other, sizeof other) == 1, "outro valor");
-  expect(metadata_table_find_id(&sp->metadata, other_id) != NULL, "segundo objeto");
-  expect(sp->metadata.count == 2, "nao substitui o par anterior");
+  expect(object_id_of("c4-file", other, sizeof other, other_id) == 1, "digest of the other value");
+  expect(memcmp(expect_id, other_id, METADATA_OBJECT_ID_SIZE) != 0, "different value changes the id");
+  expect(smr_propose_put(sp, "c4-file", other, sizeof other) == 1, "other value");
+  expect(metadata_table_find_id(&sp->metadata, other_id) != NULL, "second object");
+  expect(sp->metadata.count == 2, "does not replace the previous pair");
 
-  expect(smr_propose_put(sp, "", value, sizeof value) == 0, "nome vazio");
-  expect(smr_propose_put(sp, "c4-file", NULL, sizeof value) == 0, "valor ausente");
-  expect(smr_propose_put(NULL, "c4-file", value, sizeof value) == 0, "sp nulo");
-  expect(smr_propose_put(sp, "vazio", NULL, 0) == 1, "valor vazio");
+  expect(smr_propose_put(sp, "", value, sizeof value) == 0, "empty name");
+  expect(smr_propose_put(sp, "c4-file", NULL, sizeof value) == 0, "missing value");
+  expect(smr_propose_put(NULL, "c4-file", value, sizeof value) == 0, "null sp");
+  expect(smr_propose_put(sp, "empty", NULL, 0) == 1, "empty value");
   free_sp(sp);
 }
 
 /**
- * @brief STORE sem coordenador sela localmente e não aliasa os hashes do caller.
+ * @brief STORE without a coordinator seals locally and does not alias the caller's hashes.
  */
 static void test_propose_store_local(void) {
   superpeer_t *sp = new_sp();
@@ -305,41 +305,41 @@ static void test_propose_store_local(void) {
   const file_metadata_t *found;
   uint8_t saved;
 
-  expect(sp != NULL, "aloca superpeer");
-  meta = make_meta(9, "arquivo.pdf", 4, 1);
+  expect(sp != NULL, "allocates superpeer");
+  meta = make_meta(9, "file.pdf", 4, 1);
   saved = meta.chunk_hashes[0];
-  expect(smr_propose_store(sp, &meta) == 1, "store novo");
-  found = metadata_table_find_name(&sp->metadata, "arquivo.pdf");
-  expect(found != NULL && found->version == 4, "primeira versao do STORE");
-  expect(found->chunk_hashes != meta.chunk_hashes, "tabela tem copia");
-  expect(sp->smr.entries[0].stored.chunk_hashes != meta.chunk_hashes, "log tem copia");
+  expect(smr_propose_store(sp, &meta) == 1, "new store");
+  found = metadata_table_find_name(&sp->metadata, "file.pdf");
+  expect(found != NULL && found->version == 4, "first STORE version");
+  expect(found->chunk_hashes != meta.chunk_hashes, "table holds a copy");
+  expect(sp->smr.entries[0].stored.chunk_hashes != meta.chunk_hashes, "log holds a copy");
   meta.chunk_hashes[0] ^= 0xff;
-  expect(found->chunk_hashes[0] == saved, "tabela estavel");
-  expect(sp->smr.entries[0].stored.chunk_hashes[0] == saved, "log estavel");
+  expect(found->chunk_hashes[0] == saved, "table stable");
+  expect(sp->smr.entries[0].stored.chunk_hashes[0] == saved, "log stable");
 
   meta.chunk_hashes[0] = saved;
   meta.version = 99;
   set_name(meta.filename, "novo.pdf");
-  expect(smr_propose_store(sp, &meta) == 1, "store da mesma chave");
+  expect(smr_propose_store(sp, &meta) == 1, "store of the same key");
   found = metadata_table_find_name(&sp->metadata, "novo.pdf");
-  expect(found != NULL && found->version == 5, "versao armazenada mais um");
-  expect(sp->metadata.count == 1 && sp->smr.count == 2, "um objeto, duas entradas");
-  expect(smr_propose_store(sp, NULL) == 0, "meta nulo");
-  expect(smr_propose_store(NULL, &meta) == 0, "sp nulo");
+  expect(found != NULL && found->version == 5, "stored version plus one");
+  expect(sp->metadata.count == 1 && sp->smr.count == 2, "one object, two entries");
+  expect(smr_propose_store(sp, NULL) == 0, "null meta");
+  expect(smr_propose_store(NULL, &meta) == 0, "null sp");
 
   metadata_release(&meta);
   free_sp(sp);
 }
 
 /**
- * @brief O teto do log recusa a entrada seguinte e não mexe na tabela.
+ * @brief The log cap rejects the next entry and leaves the table untouched.
  */
 static void test_log_full(void) {
   superpeer_t *sp = new_sp();
   file_metadata_t meta;
   uint32_t i;
 
-  expect(sp != NULL, "aloca superpeer");
+  expect(sp != NULL, "allocates superpeer");
   for (i = 0; i < SMR_LOG_MAX; i++) {
     char name[32];
 
@@ -353,26 +353,26 @@ static void test_log_full(void) {
     meta.version = 1;
     fill_id(meta.owner.bytes, 3);
     if (!smr_propose_store(sp, &meta)) {
-      expect(0, "enche o log");
+      expect(0, "fills the log");
       free_sp(sp);
       return;
     }
   }
-  expect(sp->smr.count == SMR_LOG_MAX && sp->smr.last_applied == SMR_LOG_MAX, "log cheio");
+  expect(sp->smr.count == SMR_LOG_MAX && sp->smr.last_applied == SMR_LOG_MAX, "log full");
 
   metadata_init(&meta);
   meta.object_id[0] = 2;
   set_name(meta.filename, "extra.pdf");
   meta.version = 1;
   fill_id(meta.owner.bytes, 3);
-  expect(smr_propose_store(sp, &meta) == 0, "entrada extra falha");
-  expect(sp->smr.count == SMR_LOG_MAX, "count parado");
-  expect(metadata_table_find_name(&sp->metadata, "extra.pdf") == NULL, "extra nao entra na tabela");
+  expect(smr_propose_store(sp, &meta) == 0, "extra entry fails");
+  expect(sp->smr.count == SMR_LOG_MAX, "count stalled");
+  expect(metadata_table_find_name(&sp->metadata, "extra.pdf") == NULL, "extra is not added to the table");
   free_sp(sp);
 }
 
 /**
- * @brief Checkpoint marca o índice aplicado. Virar seguidor não reaplica o log.
+ * @brief Checkpoint records the applied index. Becoming a follower does not reapply the log.
  */
 static void test_coordinator_checkpoint(void) {
   superpeer_t *sp = new_sp();
@@ -382,41 +382,41 @@ static void test_coordinator_checkpoint(void) {
   uint64_t applied;
   uint64_t checkpoint;
 
-  expect(sp != NULL, "aloca superpeer");
-  meta = make_meta(5, "antes.pdf", 1, 0);
-  expect(smr_propose_store(sp, &meta) == 1, "uma entrada");
+  expect(sp != NULL, "allocates superpeer");
+  meta = make_meta(5, "before.pdf", 1, 0);
+  expect(smr_propose_store(sp, &meta) == 1, "one entry");
   count = sp->smr.count;
   applied = sp->smr.last_applied;
 
   smr_on_coordinator(sp, &sp->self_id, 1);
-  expect(sp->smr.checkpoint_index == applied, "checkpoint no ultimo indice");
-  expect(sp->coord_role == COORD_LEADER && sp->has_coordinator == 1, "este no e o lider");
-  expect(sp->smr.count == count, "checkpoint nao reaplica");
+  expect(sp->smr.checkpoint_index == applied, "checkpoint at the last index");
+  expect(sp->coord_role == COORD_LEADER && sp->has_coordinator == 1, "this node is the leader");
+  expect(sp->smr.count == count, "checkpoint does not reapply");
 
   fill_id(other.bytes, 0x22);
   checkpoint = sp->smr.checkpoint_index;
   smr_on_coordinator(sp, &other, 0);
-  expect(sp->coord_role == COORD_FOLLOWER, "volta a seguidor");
-  expect(sp->smr.count == count && sp->smr.last_applied == applied, "seguir nao reaplica");
-  expect(sp->smr.checkpoint_index == checkpoint, "checkpoint do lider antigo fica");
+  expect(sp->coord_role == COORD_FOLLOWER, "back to follower");
+  expect(sp->smr.count == count && sp->smr.last_applied == applied, "following does not reapply");
+  expect(sp->smr.checkpoint_index == checkpoint, "former leader's checkpoint stays");
 
   smr_on_coordinator(sp, NULL, 0);
-  expect(sp->has_coordinator == 0, "coordenador limpo");
+  expect(sp->has_coordinator == 0, "coordinator cleared");
   smr_on_coordinator(NULL, &other, 1);
   metadata_release(&meta);
   free_sp(sp);
 }
 
 /**
- * @brief Endereço igual ao deste processo aplica localmente.
+ * @brief An address equal to this process's applies locally.
  */
 static void test_self_endpoint_applies_locally(void) {
   superpeer_t *sp = new_sp();
   file_metadata_t meta;
   node_id_t other;
 
-  expect(sp != NULL, "aloca superpeer");
-  expect(inet_pton(AF_INET, "127.0.0.1", &sp->cfg.ipv4) == 1, "ipv4 local");
+  expect(sp != NULL, "allocates superpeer");
+  expect(inet_pton(AF_INET, "127.0.0.1", &sp->cfg.ipv4) == 1, "local ipv4");
   sp->cfg.port = 1;
   fill_id(other.bytes, 0x44);
   sp->has_coordinator = 1;
@@ -430,27 +430,27 @@ static void test_self_endpoint_applies_locally(void) {
   sp->members.count = 1;
 
   meta = make_meta(12, "local.pdf", 2, 0);
-  expect(smr_propose_store(sp, &meta) == 1, "nao conecta em si");
-  expect(metadata_table_find_name(&sp->metadata, "local.pdf") != NULL, "aplicou local");
-  expect(sp->smr.count == 1, "uma entrada local");
+  expect(smr_propose_store(sp, &meta) == 1, "does not connect to itself");
+  expect(metadata_table_find_name(&sp->metadata, "local.pdf") != NULL, "applied locally");
+  expect(sp->smr.count == 1, "one local entry");
   metadata_release(&meta);
   free_sp(sp);
 }
 
 /**
- * @brief Coordenador que não aceita a conexão não deixa registro local.
+ * @brief A coordinator that does not accept the connection leaves no local record.
  */
 static void test_unreachable_coordinator(void) {
   superpeer_t *sp = new_sp();
   file_metadata_t meta;
   node_id_t other;
 
-  expect(sp != NULL, "aloca superpeer");
+  expect(sp != NULL, "allocates superpeer");
   fill_id(other.bytes, 0x55);
   sp->has_coordinator = 1;
   sp->coord_role = COORD_FOLLOWER;
   sp->coordinator_id = other;
-  expect(inet_pton(AF_INET, "127.0.0.1", &sp->members.entries[0].ipv4) == 1, "ipv4 do coordenador");
+  expect(inet_pton(AF_INET, "127.0.0.1", &sp->members.entries[0].ipv4) == 1, "coordinator ipv4");
   sp->members.entries[0].id = other;
   sp->members.entries[0].port = 1;
   sp->members.entries[0].node_type = SUPERPEER;
@@ -459,9 +459,9 @@ static void test_unreachable_coordinator(void) {
   inet_pton(AF_INET, "127.0.0.1", &sp->cfg.ipv4);
   sp->cfg.port = 9;
 
-  meta = make_meta(13, "remoto.pdf", 1, 0);
-  expect(smr_propose_store(sp, &meta) == 0, "coordenador recusou");
-  expect(sp->smr.count == 0 && sp->metadata.count == 0, "nada aplicado");
+  meta = make_meta(13, "remote.pdf", 1, 0);
+  expect(smr_propose_store(sp, &meta) == 0, "coordinator refused");
+  expect(sp->smr.count == 0 && sp->metadata.count == 0, "nothing applied");
   metadata_release(&meta);
   free_sp(sp);
 }
@@ -478,7 +478,7 @@ static int pack_proposal(smr_op_t op, const char *name, const uint8_t id[METADAT
 }
 
 /**
- * @brief O líder sela a proposta e o seguidor aplica o mesmo LOG_APPEND.
+ * @brief The leader seals the proposal and the follower applies the same LOG_APPEND.
  */
 static void test_ingest_proposal_and_replica(void) {
   superpeer_t *leader = new_sp();
@@ -496,7 +496,7 @@ static void test_ingest_proposal_and_replica(void) {
   const file_metadata_t *on_follower;
   const size_t cap = (size_t)LOG_APPEND_PREFIX + METADATA_PAYLOAD_MAX;
 
-  expect(leader != NULL && follower != NULL, "aloca os dois");
+  expect(leader != NULL && follower != NULL, "allocates both");
   leader->has_coordinator = 1;
   leader->coord_role = COORD_LEADER;
   leader->coordinator_id = leader->self_id;
@@ -504,46 +504,46 @@ static void test_ingest_proposal_and_replica(void) {
   proposal = malloc(cap);
   reply = malloc(cap);
   expect(proposal != NULL && reply != NULL, "buffers");
-  expect(pack_proposal(SMR_OP_PUT, "c4-file", id, NULL, proposal, cap, &n) == 1, "proposta");
+  expect(pack_proposal(SMR_OP_PUT, "c4-file", id, NULL, proposal, cap, &n) == 1, "proposal");
 
   memset(&hdr, 0, sizeof hdr);
   hdr.protocol_ver = PROTOCOL_VER;
   hdr.msg_type = LOG_APPEND;
   hdr.pl_size = (uint32_t)n;
-  expect(socketpair(AF_UNIX, SOCK_STREAM, 0, proposal_fd) == 0, "par da proposta");
-  expect(smr_ingest_append(leader, proposal_fd[0], &hdr, proposal, (size_t)n) == 1, "lider sela");
+  expect(socketpair(AF_UNIX, SOCK_STREAM, 0, proposal_fd) == 0, "proposal pair");
+  expect(smr_ingest_append(leader, proposal_fd[0], &hdr, proposal, (size_t)n) == 1, "leader seals");
   msg = simple_recv(proposal_fd[1], reply, (uint32_t)cap);
-  expect(msg.status == NET_OK && msg.header.msg_type == LOG_APPEND, "resposta e LOG_APPEND");
+  expect(msg.status == NET_OK && msg.header.msg_type == LOG_APPEND, "reply is LOG_APPEND");
   memset(&got, 0, sizeof got);
-  expect(log_append_unpack(&got, reply, msg.header.pl_size) == 1, "unpack da resposta");
-  expect(got.log_index == 1 && got.version == 1 && strcmp(got.name, "c4-file") == 0, "entrada selada");
-  expect(memcmp(got.object_id, id, METADATA_OBJECT_ID_SIZE) == 0, "object id preservado");
+  expect(log_append_unpack(&got, reply, msg.header.pl_size) == 1, "reply unpack");
+  expect(got.log_index == 1 && got.version == 1 && strcmp(got.name, "c4-file") == 0, "sealed entry");
+  expect(memcmp(got.object_id, id, METADATA_OBJECT_ID_SIZE) == 0, "object id preserved");
   on_leader = metadata_table_find_name(&leader->metadata, "c4-file");
-  expect(on_leader != NULL && on_leader->version == 1, "lider instalou");
+  expect(on_leader != NULL && on_leader->version == 1, "leader installed");
 
   follower->has_coordinator = 1;
   follower->coord_role = COORD_FOLLOWER;
   fill_id(follower->coordinator_id.bytes, 0x99);
-  expect(socketpair(AF_UNIX, SOCK_STREAM, 0, replica_fd) == 0, "par da replica");
+  expect(socketpair(AF_UNIX, SOCK_STREAM, 0, replica_fd) == 0, "replica pair");
   hdr.pl_size = msg.header.pl_size;
-  expect(smr_ingest_append(follower, replica_fd[0], &hdr, reply, msg.header.pl_size) == 1, "seguidor aplica");
+  expect(smr_ingest_append(follower, replica_fd[0], &hdr, reply, msg.header.pl_size) == 1, "follower applies");
   msg = simple_recv(replica_fd[1], proposal, (uint32_t)cap);
-  expect(msg.status == NET_OK && msg.header.msg_type == ACK, "replica responde ACK");
+  expect(msg.status == NET_OK && msg.header.msg_type == ACK, "replica replies ACK");
   on_follower = metadata_table_find_name(&follower->metadata, "c4-file");
-  expect(on_follower != NULL && on_follower->version == on_leader->version, "mesma versao");
-  expect(memcmp(on_follower->object_id, on_leader->object_id, METADATA_OBJECT_ID_SIZE) == 0, "mesmo object id");
-  expect(follower->smr.count == 1, "um registro no seguidor");
+  expect(on_follower != NULL && on_follower->version == on_leader->version, "same version");
+  expect(memcmp(on_follower->object_id, on_leader->object_id, METADATA_OBJECT_ID_SIZE) == 0, "same object id");
+  expect(follower->smr.count == 1, "one record on the follower");
 
-  expect(smr_ingest_append(follower, replica_fd[0], &hdr, reply, hdr.pl_size) == 1, "replay da replica");
+  expect(smr_ingest_append(follower, replica_fd[0], &hdr, reply, hdr.pl_size) == 1, "replica replay");
   msg = simple_recv(replica_fd[1], proposal, (uint32_t)cap);
-  expect(msg.status == NET_OK && msg.header.msg_type == ACK, "replay tambem da ACK");
-  expect(follower->smr.count == 1 && follower->metadata.count == 1, "replay nao duplica");
+  expect(msg.status == NET_OK && msg.header.msg_type == ACK, "replay also gives ACK");
+  expect(follower->smr.count == 1 && follower->metadata.count == 1, "replay does not duplicate");
 
-  expect(pack_proposal(SMR_OP_PUT, "c4-file", id, NULL, proposal, cap, &n) == 1, "proposta de novo");
+  expect(pack_proposal(SMR_OP_PUT, "c4-file", id, NULL, proposal, cap, &n) == 1, "proposal again");
   proposal[10] ^= 0xff;
   hdr.pl_size = (uint32_t)n;
-  expect(smr_ingest_append(leader, proposal_fd[0], &hdr, proposal, (size_t)n) == 0, "proposta ruim");
-  expect(leader->smr.count == 1, "lider nao andou");
+  expect(smr_ingest_append(leader, proposal_fd[0], &hdr, proposal, (size_t)n) == 0, "bad proposal");
+  expect(leader->smr.count == 1, "leader did not advance");
 
   net_close(proposal_fd[0]);
   net_close(proposal_fd[1]);
@@ -557,7 +557,7 @@ static void test_ingest_proposal_and_replica(void) {
 }
 
 /**
- * @brief Seguidor não sela proposta. Índice furado volta erro e não entra no log.
+ * @brief A follower does not seal proposals. A gapped index returns an error and does not enter the log.
  */
 static void test_ingest_rejects_follower_and_gap(void) {
   superpeer_t *sp = new_sp();
@@ -570,35 +570,35 @@ static void test_ingest_rejects_follower_and_gap(void) {
   smr_entry_t entry;
   const size_t cap = (size_t)LOG_APPEND_PREFIX + 64;
 
-  expect(sp != NULL, "aloca superpeer");
+  expect(sp != NULL, "allocates superpeer");
   sp->has_coordinator = 1;
   sp->coord_role = COORD_FOLLOWER;
   fill_id(sp->coordinator_id.bytes, 0x77);
   fill_id(id, 0x21);
   raw = malloc(cap);
-  expect(pack_proposal(SMR_OP_PUT, "nao.pdf", id, NULL, raw, cap, &n) == 1, "proposta");
+  expect(pack_proposal(SMR_OP_PUT, "reject.pdf", id, NULL, raw, cap, &n) == 1, "proposal");
   memset(&hdr, 0, sizeof hdr);
   hdr.protocol_ver = PROTOCOL_VER;
   hdr.msg_type = LOG_APPEND;
   hdr.pl_size = (uint32_t)n;
-  expect(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0, "par");
-  expect(smr_ingest_append(sp, sv[0], &hdr, raw, (size_t)n) == 0, "seguidor nao sela");
+  expect(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0, "pair");
+  expect(smr_ingest_append(sp, sv[0], &hdr, raw, (size_t)n) == 0, "follower does not seal");
   msg = simple_recv(sv[1], raw, (uint32_t)cap);
-  expect(msg.status == NET_OK && msg.header.msg_type == ERROR, "responde ERROR");
-  expect(sp->smr.count == 0, "log do seguidor vazio");
+  expect(msg.status == NET_OK && msg.header.msg_type == ERROR, "replies ERROR");
+  expect(sp->smr.count == 0, "follower log empty");
 
-  expect(seal_entry(&entry, SMR_OP_PUT, 4, 1, "gap.pdf", id, NULL) == 1, "sela indice 4");
+  expect(seal_entry(&entry, SMR_OP_PUT, 4, 1, "gap.pdf", id, NULL) == 1, "seal index 4");
   n = log_append_pack(&entry, raw, cap);
-  expect(n > 0, "pack do buraco");
+  expect(n > 0, "hole pack");
   hdr.pl_size = (uint32_t)n;
-  expect(smr_ingest_append(sp, sv[0], &hdr, raw, (size_t)n) == 0, "buraco recusado");
+  expect(smr_ingest_append(sp, sv[0], &hdr, raw, (size_t)n) == 0, "hole rejected");
   msg = simple_recv(sv[1], raw, (uint32_t)cap);
-  expect(msg.status == NET_OK && msg.header.msg_type == ERROR, "buraco responde ERROR");
-  expect(sp->smr.last_applied == 0, "last_applied parado");
-  expect(metadata_table_find_name(&sp->metadata, "gap.pdf") == NULL, "gap nao instala");
+  expect(msg.status == NET_OK && msg.header.msg_type == ERROR, "hole replies ERROR");
+  expect(sp->smr.last_applied == 0, "last_applied stalled");
+  expect(metadata_table_find_name(&sp->metadata, "gap.pdf") == NULL, "gap is not installed");
 
-  expect(smr_ingest_append(sp, -1, &hdr, raw, (size_t)n) == 0, "socket invalido");
-  expect(smr_ingest_append(NULL, sv[0], &hdr, raw, (size_t)n) == 0, "sp nulo");
+  expect(smr_ingest_append(sp, -1, &hdr, raw, (size_t)n) == 0, "invalid socket");
+  expect(smr_ingest_append(NULL, sv[0], &hdr, raw, (size_t)n) == 0, "null sp");
   net_close(sv[0]);
   net_close(sv[1]);
   free(raw);
@@ -606,7 +606,7 @@ static void test_ingest_rejects_follower_and_gap(void) {
 }
 
 /**
- * @brief Init e shutdown aceitam nulo. Shutdown libera os hashes do log.
+ * @brief Init and shutdown accept null. Shutdown frees the log hashes.
  */
 static void test_shutdown_frees_log_hashes(void) {
   smr_log_t *log = calloc(1, sizeof *log);
@@ -617,12 +617,12 @@ static void test_shutdown_frees_log_hashes(void) {
   smr_log_init(NULL);
   smr_log_shutdown(NULL);
   metadata_table_init(table);
-  meta = make_meta(15, "livre.pdf", 1, 1);
-  expect(seal_entry(&entry, SMR_OP_STORE, 1, 1, "livre.pdf", meta.object_id, &meta) == 1, "sela");
-  expect(smr_log_apply(log, table, &entry) == 1, "aplica");
-  expect(log->entries[0].stored.chunk_hashes != NULL, "log segurou o bloco");
+  meta = make_meta(15, "free.pdf", 1, 1);
+  expect(seal_entry(&entry, SMR_OP_STORE, 1, 1, "free.pdf", meta.object_id, &meta) == 1, "seals");
+  expect(smr_log_apply(log, table, &entry) == 1, "apply");
+  expect(log->entries[0].stored.chunk_hashes != NULL, "log held the block");
   smr_log_shutdown(log);
-  expect(log->count == 0, "shutdown esvazia");
+  expect(log->count == 0, "shutdown empties");
   metadata_release(&meta);
   metadata_table_clear(table);
   free(log);

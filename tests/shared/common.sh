@@ -1,8 +1,8 @@
-# Curso de Ciência da Computação
-# Prof. Dr. Rubens Barbosa Filho
-# Ano: 2015
-
 #!/usr/bin/env bash
+# Computer Science Program (UEMS)
+# Prof. Dr. Rubens Barbosa Filho
+# Year: 2015
+
 set -u
 
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
@@ -26,7 +26,7 @@ trap cleanup EXIT INT TERM
 require_bin() {
     local b="$1"
     if [[ ! -x "$b" ]]; then
-        fail "Executável não encontrado: $b"
+        fail "Executable not found: $b"
         return 1
     fi
 }
@@ -46,9 +46,9 @@ wait_for_pattern() {
 assert_file_equal() {
     local a="$1" b="$2"
     if cmp -s "$a" "$b"; then
-        ok "Arquivos são idênticos: $(basename "$a")"
+        ok "Files are identical: $(basename "$a")"
     else
-        fail "Arquivos diferem: $a x $b"
+        fail "Files differ: $a x $b"
     fi
 }
 
@@ -57,16 +57,16 @@ assert_contains() {
     if grep -Eq "$pattern" "$file"; then
         ok "$desc"
     else
-        fail "$desc — padrão não encontrado: $pattern"
+        fail "$desc — pattern not found: $pattern"
     fi
 }
 
 assert_no_crash() {
     local file="$1"
     if grep -Eiq 'segmentation fault|core dumped|double free|heap-buffer-overflow|deadlock' "$file"; then
-        fail "Falha de execução detectada em $(basename "$file")"
+        fail "Execution failure detected in $(basename "$file")"
     else
-        ok "Sem crash/deadlock reportado em $(basename "$file")"
+        ok "No crash/deadlock reported in $(basename "$file")"
     fi
 }
 

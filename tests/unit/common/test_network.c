@@ -12,7 +12,7 @@ static long elapsed_ms(const struct timespec *a, const struct timespec *b) {
   return (long)(b->tv_sec - a->tv_sec) * 1000L + (b->tv_nsec - a->tv_nsec) / 1000000L;
 }
 
-/* Escuta em porta efêmera de 127.0.0.1. Devolve o fd e a porta. */
+/* Listens on an ephemeral port of 127.0.0.1. Returns the fd and the port. */
 static int listen_ephemeral(uint16_t *port) {
   struct sockaddr_in addr;
   socklen_t len = sizeof addr;
@@ -30,7 +30,7 @@ static int listen_ephemeral(uint16_t *port) {
 }
 
 /**
- * @brief connect com prazo conecta num destino vivo e devolve socket bloqueante.
+ * @brief connect with a deadline reaches a live target and returns a blocking socket.
  */
 static void test_connect_timeout_ok(void) {
   uint16_t port = 0;
@@ -40,20 +40,20 @@ static void test_connect_timeout_ok(void) {
   uint8_t byte = 7;
   uint8_t got = 0;
 
-  expect(lfd >= 0, "escuta");
+  expect(lfd >= 0, "listens");
   fd = net_connect_timeout("127.0.0.1", port, 1000);
-  expect(fd >= 0, "conecta com prazo");
+  expect(fd >= 0, "connects with deadline");
   peer = accept(lfd, NULL, NULL);
-  expect(peer >= 0, "aceita");
-  expect(send_all(fd, &byte, 1) == NET_OK, "envia em socket que voltou ao modo bloqueante");
-  expect(recv_all(peer, &got, 1) == NET_OK && got == 7, "o peer recebe o byte");
+  expect(peer >= 0, "accepts");
+  expect(send_all(fd, &byte, 1) == NET_OK, "sends on a socket that went back to blocking mode");
+  expect(recv_all(peer, &got, 1) == NET_OK && got == 7, "the peer receives the byte");
   close(fd);
   close(peer);
   close(lfd);
 }
 
 /**
- * @brief Porta sem ninguém ouvindo falha de imediato, sem esperar o prazo.
+ * @brief A port with no listener fails immediately, without waiting for the deadline.
  */
 static void test_connect_refused(void) {
   uint16_t port = 0;
@@ -62,17 +62,17 @@ static void test_connect_refused(void) {
   struct timespec t1;
   int fd;
 
-  expect(lfd >= 0, "escuta");
+  expect(lfd >= 0, "listens");
   close(lfd);
   clock_gettime(CLOCK_MONOTONIC, &t0);
   fd = net_connect_timeout("127.0.0.1", port, 3000);
   clock_gettime(CLOCK_MONOTONIC, &t1);
-  expect(fd < 0, "porta fechada recusa");
-  expect(elapsed_ms(&t0, &t1) < 1000, "recusa nao espera o prazo");
+  expect(fd < 0, "closed port refuses");
+  expect(elapsed_ms(&t0, &t1) < 1000, "refusal does not wait for the deadline");
 }
 
 /**
- * @brief Peer que aceita e nunca responde: recv_all devolve NET_ERROR perto do prazo.
+ * @brief Peer that accepts and never replies: recv_all returns NET_ERROR near the deadline.
  */
 static void test_recv_timeout(void) {
   uint16_t port = 0;
@@ -85,25 +85,25 @@ static void test_recv_timeout(void) {
   int rc;
   long ms;
 
-  expect(lfd >= 0, "escuta");
+  expect(lfd >= 0, "listens");
   fd = net_connect_timeout("127.0.0.1", port, 1000);
   peer = accept(lfd, NULL, NULL);
-  expect(fd >= 0 && peer >= 0, "conecta e aceita");
-  expect(net_set_timeout(fd, 300) == 0, "arma o prazo");
+  expect(fd >= 0 && peer >= 0, "connects and accepts");
+  expect(net_set_timeout(fd, 300) == 0, "arms the deadline");
   clock_gettime(CLOCK_MONOTONIC, &t0);
   rc = recv_all(fd, buf, sizeof buf);
   clock_gettime(CLOCK_MONOTONIC, &t1);
   ms = elapsed_ms(&t0, &t1);
-  expect(rc == NET_ERROR, "silencio do peer vira NET_ERROR");
-  expect(ms >= 250 && ms < 1500, "volta perto do prazo de 300 ms");
-  expect(net_set_timeout(fd, -1) == -1, "prazo negativo e recusado");
+  expect(rc == NET_ERROR, "peer silence becomes NET_ERROR");
+  expect(ms >= 250 && ms < 1500, "returns near the 300 ms deadline");
+  expect(net_set_timeout(fd, -1) == -1, "negative deadline is rejected");
   close(fd);
   close(peer);
   close(lfd);
 }
 
 /**
- * @brief Prazo não atrapalha quem responde a tempo, e EOF continua sendo NET_CLOSED.
+ * @brief The deadline does not hinder a peer that replies in time, and EOF is still NET_CLOSED.
  */
 static void test_timeout_keeps_normal_io(void) {
   uint16_t port = 0;
@@ -113,14 +113,14 @@ static void test_timeout_keeps_normal_io(void) {
   int fd;
   int peer;
 
-  expect(lfd >= 0, "escuta");
+  expect(lfd >= 0, "listens");
   fd = net_connect_timeout("127.0.0.1", port, 1000);
   peer = accept(lfd, NULL, NULL);
-  expect(net_set_timeout(fd, 500) == 0, "arma o prazo");
-  expect(send_all(peer, &byte, 1) == NET_OK, "peer responde");
-  expect(recv_all(fd, &got, 1) == NET_OK && got == 9, "resposta dentro do prazo chega");
+  expect(net_set_timeout(fd, 500) == 0, "arms the deadline");
+  expect(send_all(peer, &byte, 1) == NET_OK, "peer replies");
+  expect(recv_all(fd, &got, 1) == NET_OK && got == 9, "reply within the deadline arrives");
   close(peer);
-  expect(recv_all(fd, &got, 1) == NET_CLOSED, "peer que fecha continua sendo NET_CLOSED");
+  expect(recv_all(fd, &got, 1) == NET_CLOSED, "peer that closes is still NET_CLOSED");
   close(fd);
   close(lfd);
 }

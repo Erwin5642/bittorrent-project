@@ -16,15 +16,15 @@ int pack_error(const error_t *in_st, uint8_t *out_msg);
 
 /**
  * @file test_protocol.c
- * @brief Testes de framing CP1: header, versão, tipos e tamanhos de payload.
+ * @brief CP1 framing tests: header, version, types and payload sizes.
  */
 
 static void test_header_size(void) {
-  expect(HEADER_SIZE == 99, "HEADER_SIZE é 99");
+  expect(HEADER_SIZE == 99, "HEADER_SIZE is 99");
 }
 
 static void test_protocol_ver(void) {
-  expect(PROTOCOL_VER == 1, "PROTOCOL_VER é 1");
+  expect(PROTOCOL_VER == 1, "PROTOCOL_VER is 1");
 }
 
 static void test_message_types(void) {
@@ -51,9 +51,9 @@ static void test_pack_unpack_header(void) {
   in.checksum = 0;
 
   expect(pack_header(&in, wire) == 0, "pack_header");
-  expect(wire[0] == PROTOCOL_VER, "byte 0 é protocol_ver");
+  expect(wire[0] == PROTOCOL_VER, "byte 0 is protocol_ver");
   memcpy(&type_be, wire + 1, sizeof type_be);
-  expect(ntohs(type_be) == PING, "bytes 1-2 são msg_type em network order");
+  expect(ntohs(type_be) == PING, "bytes 1-2 are msg_type in network order");
 
   memset(&out, 0, sizeof out);
   expect(unpack_header(&out, wire) == 0, "unpack_header");
@@ -82,7 +82,7 @@ static void test_payload_wire_sizes(void) {
   expect(pack_error(&err, err_buf) == 0, "pack_error 68 bytes");
 }
 
-/* C5: deserialize_message deve aceitar STORE (payload variável), não rejeitar. */
+/* C5: deserialize_message must accept STORE (variable payload), not reject it. */
 static void test_deserialize_store(void) {
   file_metadata_t meta;
   file_metadata_t got;
@@ -93,13 +93,13 @@ static void test_deserialize_store(void) {
   uLong crc;
 
   metadata_init(&meta);
-  meta.object_id[0] = 0x01;              /* ObjectID não pode ser zero */
-  strcpy(meta.filename, "arquivo.pdf");
+  meta.object_id[0] = 0x01;              /* ObjectID must not be zero */
+  strcpy(meta.filename, "file.pdf");
   meta.size = 12458291ULL;
-  meta.chunk_count = 0;                  /* sem cauda: wire == METADATA_WIRE_PREFIX */
+  meta.chunk_count = 0;                  /* no tail: wire == METADATA_WIRE_PREFIX */
 
   wire = metadata_pack(&meta, frame + HEADER_SIZE, sizeof frame - HEADER_SIZE);
-  expect(wire == (ssize_t)METADATA_WIRE_PREFIX, "metadata_pack prefixo de 336 bytes");
+  expect(wire == (ssize_t)METADATA_WIRE_PREFIX, "metadata_pack 336-byte prefix");
 
   memset(&hdr, 0, sizeof hdr);
   hdr.protocol_ver = PROTOCOL_VER;
@@ -112,15 +112,15 @@ static void test_deserialize_store(void) {
 
   expect(deserialize_message(frame, (size_t)HEADER_SIZE + (size_t)wire, &out_hdr,
                              NULL) == NET_OK,
-         "deserialize_message aceita STORE (C5)");
-  expect(out_hdr.msg_type == STORE, "header STORE preservado");
+         "deserialize_message accepts STORE (C5)");
+  expect(out_hdr.msg_type == STORE, "STORE header preserved");
 
-  /* O handler recupera o registro a partir do payload cru. */
+  /* The handler recovers the record from the raw payload. */
   expect(metadata_unpack(&got, frame + HEADER_SIZE, (size_t)wire) == 1,
          "metadata_unpack round-trip");
-  expect(got.size == meta.size, "size preservado");
+  expect(got.size == meta.size, "size preserved");
   expect(memcmp(got.object_id, meta.object_id, METADATA_OBJECT_ID_SIZE) == 0,
-         "object_id preservado");
+         "object_id preserved");
   metadata_release(&got);
 }
 

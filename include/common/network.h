@@ -5,102 +5,102 @@
 
 /**
  * @file network.h
- * @brief Camada de sockets IPv4/TCP e I/O de stream.
+ * @brief IPv4/TCP socket layer and stream I/O.
  *
- * API mínima usada por @c peer e @c superpeer para não chamar
+ * Minimal API used by @c peer and @c superpeer so they do not call
  * @c socket / @c bind / @c listen / @c accept / @c connect / @c send / @c recv
- * diretamente. O framing de mensagem (header + payload) vive em protocol.h;
- * aqui só há transporte de bytes.
+ * directly. Message framing (header + payload) lives in protocol.h;
+ * this layer only transports bytes.
  */
 
-/** Erro de socket ou de I/O. */
+/** Socket or I/O error. */
 #define NET_ERROR -1
-/** Operação concluída com sucesso. */
+/** Operation completed successfully. */
 #define NET_OK 0
-/** Conexão fechada pelo peer remoto (EOF em @c recv). */
+/** Connection closed by the remote peer (EOF on @c recv). */
 #define NET_CLOSED 1
-/** CRC32 do payload não confere; a mensagem foi descartada. */
+/** Payload CRC32 mismatch; the message was discarded. */
 #define NET_CORRUPTED_MSG 2
 
 /**
- * @brief Abre um socket TCP passivo (servidor).
+ * @brief Opens a passive (server) TCP socket.
  *
- * Cria o socket, aplica @c SO_REUSEADDR, faz @c bind em @c INADDR_ANY
- * (todas as interfaces) e entra em @c listen com backlog 128.
- * @param port Porta TCP, host byte order.
- * @return fd de escuta, ou @c -1 em erro.
- * @note O @c bind ignora o IP do @c .conf no CP1; escuta em todas as interfaces.
+ * Creates the socket, applies @c SO_REUSEADDR, binds to @c INADDR_ANY
+ * (all interfaces) and calls @c listen with backlog 128.
+ * @param port TCP port, host byte order.
+ * @return Listening fd, or @c -1 on error.
+ * @note The @c bind ignores the IP from the @c .conf in CP1; it listens on all interfaces.
  */
 int net_listen(uint16_t port);
 
 /**
- * @brief Conecta a um host IPv4 (cliente).
- * @param host_addr IPv4 em notação decimal com pontos (ex.: "127.0.0.1").
- * @param port Porta TCP, host byte order.
- * @return fd conectado, ou @c -1 em erro.
+ * @brief Connects to an IPv4 host (client).
+ * @param host_addr IPv4 in dotted-decimal notation (e.g. "127.0.0.1").
+ * @param port TCP port, host byte order.
+ * @return Connected fd, or @c -1 on error.
  */
 int net_connect(const char* host_addr, uint16_t port);
 
 /**
- * @brief Conecta a um host IPv4 com prazo para o handshake TCP.
+ * @brief Connects to an IPv4 host with a deadline for the TCP handshake.
  *
- * O socket sai em modo bloqueante, como em @c net_connect. Um destino que não
- * responde (processo parado, rede cortada) deixa de segurar o caller por todo
- * o timeout do kernel.
- * @param host_addr IPv4 em notação decimal com pontos.
- * @param port Porta TCP, host byte order.
- * @param timeout_ms Prazo do connect em milissegundos. Zero ou negativo cai em @c net_connect.
- * @return fd conectado, ou @c -1 em erro ou prazo esgotado.
+ * The socket is returned in blocking mode, as in @c net_connect. A destination
+ * that does not respond (stopped process, cut network) no longer holds the
+ * caller for the full kernel timeout.
+ * @param host_addr IPv4 in dotted-decimal notation.
+ * @param port TCP port, host byte order.
+ * @param timeout_ms Connect deadline in milliseconds. Zero or negative falls back to @c net_connect.
+ * @return Connected fd, or @c -1 on error or timeout.
  */
 int net_connect_timeout(const char* host_addr, uint16_t port, int timeout_ms);
 
 /**
- * @brief Arma o prazo de @c send e @c recv de um socket conectado.
+ * @brief Sets the @c send and @c recv deadline of a connected socket.
  *
- * Passado o prazo sem progresso, @c send_all e @c recv_all devolvem
- * @c NET_ERROR em vez de bloquear.
- * @param fd Socket conectado.
- * @param timeout_ms Prazo em milissegundos. Zero tira o prazo.
- * @return 0 em sucesso, @c -1 em erro.
+ * When the deadline passes without progress, @c send_all and @c recv_all
+ * return @c NET_ERROR instead of blocking.
+ * @param fd Connected socket.
+ * @param timeout_ms Deadline in milliseconds. Zero removes the deadline.
+ * @return 0 on success, @c -1 on error.
  */
 int net_set_timeout(int fd, int timeout_ms);
 
 /**
- * @brief Aceita uma conexão pendente em um socket de escuta.
- * @param listen_fd fd retornado por @c net_listen.
- * @param out_addr Recebe o endereço do remoto; o caller aloca.
- * @return fd da conexão aceita, ou @c -1 em erro.
+ * @brief Accepts a pending connection on a listening socket.
+ * @param listen_fd fd returned by @c net_listen.
+ * @param out_addr Receives the remote address; the caller allocates.
+ * @return fd of the accepted connection, or @c -1 on error.
  */
 int net_accept(int listen_fd, struct sockaddr_in* out_addr);
 
 /**
- * @brief Fecha um socket.
- * @param fd fd a fechar.
- * @return 0 em sucesso, @c -1 em erro.
+ * @brief Closes a socket.
+ * @param fd fd to close.
+ * @return 0 on success, @c -1 on error.
  */
 int net_close(int fd);
 
 /**
- * @brief Envia @p buf_size bytes por completo, tratando @c send parcial.
+ * @brief Sends all @p buf_size bytes, handling partial @c send.
  *
- * Repete a chamada se ela for interrompida por sinal (@c EINTR). Usa
- * @c MSG_NOSIGNAL para que um peer fechado devolva @c EPIPE em vez de
- * encerrar o processo com @c SIGPIPE.
- * @param fd Socket conectado.
- * @param buffer Bytes a enviar.
- * @param buf_size Quantidade de bytes.
- * @return @c NET_OK se tudo foi enviado, @c NET_ERROR em erro.
+ * Retries the call if it is interrupted by a signal (@c EINTR). Uses
+ * @c MSG_NOSIGNAL so that a closed peer yields @c EPIPE instead of
+ * terminating the process with @c SIGPIPE.
+ * @param fd Connected socket.
+ * @param buffer Bytes to send.
+ * @param buf_size Number of bytes.
+ * @return @c NET_OK if everything was sent, @c NET_ERROR on error.
  */
 int send_all(int fd, const uint8_t* buffer, uint32_t buf_size);
 
 /**
- * @brief Recebe exatamente @p buf_size bytes, tratando @c recv parcial.
+ * @brief Receives exactly @p buf_size bytes, handling partial @c recv.
  *
- * Repete a chamada se ela for interrompida por sinal (@c EINTR).
- * @param fd Socket conectado.
- * @param buffer Destino; o caller aloca ao menos @p buf_size bytes.
- * @param buf_size Quantidade exata de bytes a ler.
- * @return @c NET_OK se leu tudo, @c NET_CLOSED se o remoto fechou, @c NET_ERROR em erro.
+ * Retries the call if it is interrupted by a signal (@c EINTR).
+ * @param fd Connected socket.
+ * @param buffer Destination; the caller allocates at least @p buf_size bytes.
+ * @param buf_size Exact number of bytes to read.
+ * @return @c NET_OK if everything was read, @c NET_CLOSED if the remote closed, @c NET_ERROR on error.
  */
 int recv_all(int fd, uint8_t* buffer, uint32_t buf_size);
 

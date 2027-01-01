@@ -10,10 +10,10 @@
 
 /**
  * @file test_file_pipeline.c
- * @brief Testes de fragmentação: chunk_count, ObjectID e hash por chunk.
+ * @brief Fragmentation tests: chunk_count, ObjectID and per-chunk hash.
  */
 
-/* ceil(size / CHUNK_SIZE), com 0 para arquivo vazio. */
+/* ceil(size / CHUNK_SIZE), with 0 for an empty file. */
 static void test_chunk_count(void) {
   expect(file_chunk_count(0) == 0, "0 bytes -> 0 chunks");
   expect(file_chunk_count(1) == 1, "1 byte -> 1 chunk");
@@ -22,9 +22,9 @@ static void test_chunk_count(void) {
   expect(file_chunk_count((uint64_t)CHUNK_SIZE * 3) == 3, "3*CHUNK_SIZE -> 3 chunks");
 }
 
-/* Buffer menor que um chunk: 1 chunk, ObjectID e hash do chunk conferem. */
+/* Buffer smaller than one chunk: 1 chunk, ObjectID and chunk hash match. */
 static void test_single_chunk(void) {
-  const char *msg = "conteudo pequeno para fragmentar em um unico chunk";
+  const char *msg = "small content to fragment into a single chunk";
   size_t len = strlen(msg);
   file_fragmentation_t frag;
   uint8_t ref[NODE_ID_SIZE];
@@ -34,17 +34,17 @@ static void test_single_chunk(void) {
   expect(frag.size == len, "size == len");
   expect(frag.chunk_count == 1, "1 chunk");
 
-  expect(sha256((const uint8_t *)msg, len, ref) == 1, "sha256 referencia");
+  expect(sha256((const uint8_t *)msg, len, ref) == 1, "reference sha256");
   expect(memcmp(frag.object_id, ref, NODE_ID_SIZE) == 0,
-         "ObjectID == sha256 do arquivo");
+         "ObjectID == sha256 of the file");
   expect(memcmp(frag.chunk_hashes, ref, NODE_ID_SIZE) == 0,
-         "hash do unico chunk == sha256 do arquivo");
+         "hash of the only chunk == sha256 of the file");
 
   file_fragmentation_release(&frag);
-  expect(frag.chunk_hashes == NULL, "release zera chunk_hashes");
+  expect(frag.chunk_hashes == NULL, "release clears chunk_hashes");
 }
 
-/* Dois chunks (último menor): offsets e hashes de fronteira conferem. */
+/* Two chunks (last one smaller): offsets and boundary hashes match. */
 static void test_two_chunks(void) {
   size_t len = (size_t)CHUNK_SIZE + 7;
   uint8_t *buf = malloc(len);
@@ -54,7 +54,7 @@ static void test_two_chunks(void) {
   uint8_t refobj[NODE_ID_SIZE];
   size_t i;
 
-  expect(buf != NULL, "aloca buffer de 2 chunks");
+  expect(buf != NULL, "allocates 2-chunk buffer");
   if (!buf)
     return;
   for (i = 0; i < len; i++)
@@ -64,78 +64,78 @@ static void test_two_chunks(void) {
   expect(frag.chunk_count == 2, "2 chunks");
 
   expect(sha256(buf, CHUNK_SIZE, ref0) == 1, "sha256 chunk 0");
-  expect(sha256(buf + CHUNK_SIZE, 7, ref1) == 1, "sha256 chunk 1 (menor)");
-  expect(sha256(buf, len, refobj) == 1, "sha256 arquivo");
+  expect(sha256(buf + CHUNK_SIZE, 7, ref1) == 1, "sha256 chunk 1 (smaller)");
+  expect(sha256(buf, len, refobj) == 1, "sha256 file");
 
   expect(memcmp(frag.chunk_hashes + 0 * NODE_ID_SIZE, ref0, NODE_ID_SIZE) == 0,
-         "hash do chunk 0 confere");
+         "chunk 0 hash matches");
   expect(memcmp(frag.chunk_hashes + 1 * NODE_ID_SIZE, ref1, NODE_ID_SIZE) == 0,
-         "hash do chunk 1 (menor) confere");
-  expect(memcmp(frag.object_id, refobj, NODE_ID_SIZE) == 0, "ObjectID confere");
+         "chunk 1 (smaller) hash matches");
+  expect(memcmp(frag.object_id, refobj, NODE_ID_SIZE) == 0, "ObjectID matches");
 
   file_fragmentation_release(&frag);
   free(buf);
 }
 
-/* Mesmo conteúdo -> mesmo ObjectID; conteúdo alterado -> ObjectID diferente. */
+/* Same content -> same ObjectID; modified content -> different ObjectID. */
 static void test_object_id_stability(void) {
-  const char *a = "documento identico";
-  const char *b = "documento identicX"; /* 1 byte diferente */
+  const char *a = "identical document";
+  const char *b = "identical documenX"; /* 1 byte different */
   file_fragmentation_t fa;
   file_fragmentation_t fb;
   file_fragmentation_t fa2;
 
   expect(fragment_buffer((const uint8_t *)a, strlen(a), &fa) == 1, "frag a");
-  expect(fragment_buffer((const uint8_t *)a, strlen(a), &fa2) == 1, "frag a de novo");
+  expect(fragment_buffer((const uint8_t *)a, strlen(a), &fa2) == 1, "frag a again");
   expect(fragment_buffer((const uint8_t *)b, strlen(b), &fb) == 1, "frag b");
 
   expect(memcmp(fa.object_id, fa2.object_id, NODE_ID_SIZE) == 0,
-         "mesmo conteudo -> mesmo ObjectID");
+         "same content -> same ObjectID");
   expect(memcmp(fa.object_id, fb.object_id, NODE_ID_SIZE) != 0,
-         "conteudo diferente -> ObjectID diferente");
+         "different content -> different ObjectID");
 
   file_fragmentation_release(&fa);
   file_fragmentation_release(&fa2);
   file_fragmentation_release(&fb);
 }
 
-/* file_fragment lê do disco e produz o mesmo resultado de fragment_buffer. */
+/* file_fragment reads from disk and produces the same result as fragment_buffer. */
 static void test_file_fragment(void) {
   char path[] = "/tmp/bt_frag_XXXXXX";
-  const char *msg = "arquivo em disco para fragmentar";
+  const char *msg = "file on disk to fragment";
   size_t len = strlen(msg);
   int fd;
   file_fragmentation_t frag;
   uint8_t ref[NODE_ID_SIZE];
 
   fd = mkstemp(path);
-  expect(fd >= 0, "cria arquivo temporario");
+  expect(fd >= 0, "creates temporary file");
   if (fd < 0)
     return;
-  expect(write(fd, msg, len) == (ssize_t)len, "escreve o arquivo");
+  expect(write(fd, msg, len) == (ssize_t)len, "writes the file");
   close(fd);
 
   expect(file_fragment(path, &frag) == 1, "file_fragment OK");
-  expect(frag.size == len, "size do arquivo");
+  expect(frag.size == len, "file size");
   expect(frag.chunk_count == 1, "1 chunk");
-  expect(sha256((const uint8_t *)msg, len, ref) == 1, "sha256 referencia");
-  expect(memcmp(frag.object_id, ref, NODE_ID_SIZE) == 0, "ObjectID do arquivo");
+  expect(sha256((const uint8_t *)msg, len, ref) == 1, "reference sha256");
+  expect(memcmp(frag.object_id, ref, NODE_ID_SIZE) == 0, "file ObjectID");
 
   file_fragmentation_release(&frag);
   unlink(path);
 
-  expect(file_fragment("/tmp/bt_frag_inexistente_zzz", &frag) == 0,
-         "file_fragment falha em arquivo inexistente");
+  expect(file_fragment("/tmp/bt_frag_nonexistent_zzz", &frag) == 0,
+         "file_fragment fails on nonexistent file");
 }
 
-/* Argumentos inválidos retornam 0 sem crash. */
+/* Invalid arguments return 0 without crashing. */
 static void test_error_paths(void) {
   file_fragmentation_t frag;
   uint8_t byte = 0x42;
 
-  expect(fragment_buffer(&byte, 1, NULL) == 0, "out NULL -> 0");
-  expect(fragment_buffer(NULL, 5, &frag) == 0, "data NULL com len>0 -> 0");
-  expect(file_fragment(NULL, &frag) == 0, "path NULL -> 0");
+  expect(fragment_buffer(&byte, 1, NULL) == 0, "NULL out -> 0");
+  expect(fragment_buffer(NULL, 5, &frag) == 0, "NULL data with len>0 -> 0");
+  expect(file_fragment(NULL, &frag) == 0, "NULL path -> 0");
 }
 
 int main(void) {

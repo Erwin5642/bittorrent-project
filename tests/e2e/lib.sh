@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Funções do harness de fluxo. Cada processo tem o próprio arquivo de log.
+# Flow harness functions. Each process has its own log file.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../shared/common.sh"
 
@@ -12,8 +12,8 @@ mkdir -p "$FLOW_LOG" "$FLOW_OUT"
 
 say() { printf '%s [harness] %s\n' "$(date +%H:%M:%S.%3N)" "$*"; }
 
-# Prefixa cada linha com o instante em que a captura a leu.
-# O programa em si não muda. As conferências ignoram esse prefixo.
+# Prefixes each line with the time the capture read it.
+# The program itself is unchanged. The assertions ignore this prefix.
 stamp_stream() {
     local line
     while IFS= read -r line || [[ -n "${line:-}" ]]; do
@@ -21,13 +21,13 @@ stamp_stream() {
     done
 }
 
-# Tira o prefixo HH:MM:SS.mmm para comparar com o texto original.
+# Strips the HH:MM:SS.mmm prefix to compare against the original text.
 logical_log() {
     sed -E 's/^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3} //'
 }
 
 die() {
-    say "FALHA: $*"
+    say "FAILURE: $*"
     fail "$*"
     summary
     exit 1
@@ -39,7 +39,7 @@ start_node() {
     local tag="$3"
 
     : > "$logfile"
-    say "subindo $tag na porta $port → $(basename "$logfile")"
+    say "starting $tag on port $port → $(basename "$logfile")"
     stdbuf -oL -eL "$NODE_BIN" --config "$FLOW_CONF" --port "$port" \
         > >(stamp_stream >>"$logfile") 2>&1 &
     LAST_PID=$!
@@ -50,7 +50,7 @@ stop_pid() {
     local pid="$1"
     local who="${2:-pid $pid}"
 
-    say "encerrando $who (kill -9 $pid)"
+    say "stopping $who (kill -9 $pid)"
     kill -9 "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
 }
@@ -63,8 +63,8 @@ wait_log() {
     local hit
 
     local start now
-    say "esperando até ${timeout}s em $(basename "$file"): $desc"
-    say "  padrão: $pattern"
+    say "waiting up to ${timeout}s in $(basename "$file"): $desc"
+    say "  pattern: $pattern"
     start=$(date +%s)
     while true; do
         if logical_log <"$file" | grep -Eq "$pattern"; then
@@ -72,7 +72,7 @@ wait_log() {
         fi
         now=$(date +%s)
         if (( now - start >= timeout )); then
-            die "tempo esgotado (${timeout}s) em $(basename "$file"): $desc. Padrão: $pattern"
+            die "timed out (${timeout}s) in $(basename "$file"): $desc. Pattern: $pattern"
         fi
         sleep 1
     done
@@ -86,7 +86,7 @@ wait_log() {
         }
         END { if (found) print found }
     ' "$file")
-    say "apareceu em $(basename "$file"): $hit"
+    say "appeared in $(basename "$file"): $hit"
 }
 
 run_client() {
@@ -99,9 +99,9 @@ run_client() {
     shift
     tag=$(basename "$logfile" .log)
     : > "$logfile"
-    say "cliente $tag: $CLIENT_BIN $*"
-    # FIFO em vez de >(...): o wait abaixo garante que o carimbo gravou a última
-    # linha antes de qualquer conferência ler o log.
+    say "client $tag: $CLIENT_BIN $*"
+    # FIFO instead of >(...): the wait below ensures the stamper wrote the last
+    # line before any assertion reads the log.
     fifo="$logfile.fifo"
     rm -f "$fifo"
     mkfifo "$fifo"
@@ -112,12 +112,12 @@ run_client() {
     wait "$stamper"
     rm -f "$fifo"
     if [[ "$rc" -ne 0 ]]; then
-        die "cliente saiu com $rc ($*) — ver $(basename "$logfile")"
+        die "client exited with $rc ($*) — see $(basename "$logfile")"
     fi
-    say "cliente $tag terminou com sucesso"
+    say "client $tag finished successfully"
 }
 
-# PREPARE, N votos YES, LOG #<idx>, STORE <nome>, COMMIT, sem outro PREPARE no meio.
+# PREPARE, N YES votes, LOG #<idx>, STORE <name>, COMMIT, with no other PREPARE in between.
 assert_round() {
     local file="$1"
     local name="$2"
@@ -125,7 +125,7 @@ assert_round() {
     local idx="$4"
     local result
 
-    say "conferindo 2PC de $name em $(basename "$file"): PREPARE, $expect_yes YES, LOG #$idx, COMMIT"
+    say "checking 2PC of $name in $(basename "$file"): PREPARE, $expect_yes YES, LOG #$idx, COMMIT"
     result=$(awk -v name="$name" -v idx="$idx" -v expect="$expect_yes" '
         { lines[++n] = $0 }
         END {
@@ -136,11 +136,11 @@ assert_round() {
                 }
             }
             if (!store) {
-                print "sem STORE " name
+                print "no STORE " name
                 exit
             }
             if (store == 1 || lines[store - 1] != "LOG #" idx) {
-                print "antes de STORE " name " veio: " lines[store - 1]
+                print "before STORE " name " came: " lines[store - 1]
                 exit
             }
             prepare = 0
@@ -151,12 +151,12 @@ assert_round() {
                 }
             }
             if (!prepare) {
-                print "sem PREPARE antes de " name
+                print "no PREPARE before " name
                 exit
             }
             for (i = prepare + 1; i < store; i++) {
                 if (lines[i] == "PREPARE") {
-                    print "PREPARE extra antes de " name
+                    print "extra PREPARE before " name
                     exit
                 }
             }
@@ -168,7 +168,7 @@ assert_round() {
                 }
             }
             if (!commit || lines[commit] != "COMMIT") {
-                print "sem COMMIT depois de " name
+                print "no COMMIT after " name
                 exit
             }
             yes = 0
@@ -178,7 +178,7 @@ assert_round() {
                 }
             }
             if (yes != expect + 0) {
-                print "YES=" yes " esperado " expect " em " name
+                print "YES=" yes " expected " expect " in " name
                 exit
             }
             print "ok"
@@ -187,10 +187,10 @@ assert_round() {
     if [[ "$result" != "ok" ]]; then
         die "$(basename "$file"): $result"
     fi
-    say "2PC de $name ok em $(basename "$file")"
+    say "2PC of $name ok in $(basename "$file")"
 }
 
-# LOG #<n> imediatamente seguido de STORE <nome>, na ordem dos nomes.
+# LOG #<n> immediately followed by STORE <name>, in the order of the names.
 assert_log_sequence() {
     local file="$1"
     shift
@@ -198,17 +198,17 @@ assert_log_sequence() {
     local name
     local result
 
-    say "conferindo a sequência do log em $(basename "$file"): $*"
+    say "checking the log sequence in $(basename "$file"): $*"
     for name in "$@"; do
         result=$(awk -v name="$name" -v idx="$idx" '
             prev == "LOG #" idx && $0 == "STORE " name { found = 1 }
             { prev = $0 }
-            END { if (!found) print "sem LOG #" idx " / STORE " name }
+            END { if (!found) print "no LOG #" idx " / STORE " name }
         ' < <(logical_log <"$file"))
         if [[ -n "$result" ]]; then
             die "$(basename "$file"): $result"
         fi
-        say "  $(basename "$file") tem LOG #$idx STORE $name"
+        say "  $(basename "$file") has LOG #$idx STORE $name"
         idx=$((idx + 1))
     done
 }
@@ -218,7 +218,7 @@ assert_lines_in_order() {
     shift
     local missing
 
-    say "conferindo a ordem em $(basename "$file"): $*"
+    say "checking the order in $(basename "$file"): $*"
     missing=$(awk -v list="$(printf '%s\n' "$@")" '
         BEGIN {
             n = split(list, pats, "\n")
@@ -235,31 +235,31 @@ assert_lines_in_order() {
         }
     ' < <(logical_log <"$file"))
     if [[ -n "$missing" ]]; then
-        die "$(basename "$file") não teve a linha '$missing' depois das anteriores"
+        die "$(basename "$file") did not have the line '$missing' after the previous ones"
     fi
-    say "ordem ok em $(basename "$file")"
+    say "order ok in $(basename "$file")"
 }
 
 assert_exact_absent() {
     local file="$1"
     local line="$2"
 
-    say "confirmando que $(basename "$file") não tem a linha '$line'"
+    say "confirming that $(basename "$file") does not have the line '$line'"
     if logical_log <"$file" | grep -qx -F "$line"; then
-        die "$(basename "$file") contém a linha '$line'"
+        die "$(basename "$file") contains the line '$line'"
     fi
-    say "$(basename "$file") não tem '$line'"
+    say "$(basename "$file") does not have '$line'"
 }
 
 assert_name_absent() {
     local file="$1"
     local name="$2"
 
-    say "confirmando que $(basename "$file") não aplicou STORE $name"
+    say "confirming that $(basename "$file") did not apply STORE $name"
     if logical_log <"$file" | grep -qx -F "STORE $name"; then
-        die "$(basename "$file") contém STORE $name"
+        die "$(basename "$file") contains STORE $name"
     fi
-    say "$(basename "$file") não tem STORE $name"
+    say "$(basename "$file") does not have STORE $name"
 }
 
 assert_state() {
@@ -270,18 +270,18 @@ assert_state() {
     local logfile="$FLOW_LOG/state-${port}.log"
     local name
 
-    say "consultando state na porta $port: espero LogIndex $index, Objects: $objects, nomes: $*"
+    say "querying state on port $port: expecting LogIndex $index, Objects: $objects, names: $*"
     run_client "$logfile" --cmd state --host 127.0.0.1 --port "$port"
     if ! logical_log <"$logfile" | grep -qx "LogIndex $index"; then
-        die "state :$port sem LogIndex $index — ver $(basename "$logfile")"
+        die "state :$port missing LogIndex $index — see $(basename "$logfile")"
     fi
     if ! logical_log <"$logfile" | grep -qx "Objects: $objects"; then
-        die "state :$port sem Objects: $objects — ver $(basename "$logfile")"
+        die "state :$port missing Objects: $objects — see $(basename "$logfile")"
     fi
     for name in "$@"; do
         if ! logical_log <"$logfile" | grep -q "^${name} v"; then
-            die "state :$port sem $name — ver $(basename "$logfile")"
+            die "state :$port missing $name — see $(basename "$logfile")"
         fi
     done
-    ok "state :$port LogIndex $index, $objects objetos"
+    ok "state :$port LogIndex $index, $objects objects"
 }

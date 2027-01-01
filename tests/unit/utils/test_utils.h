@@ -3,19 +3,19 @@
 
 /**
  * @file test_utils.h
- * @brief Helpers compartilhados pelos testes unitários.
+ * @brief Helpers shared by the unit tests.
  */
 
 /**
- * @brief Conta um assert e registra falha em stderr se @p cond for falso.
- * @param cond Condição esperada verdadeira.
- * @param msg Mensagem impressa em caso de falha.
+ * @brief Counts an assertion and logs a failure to stderr if @p cond is false.
+ * @param cond Condition expected to be true.
+ * @param msg Message printed on failure.
  */
 void expect(int cond, const char *msg);
 
 /**
- * @brief Imprime o resumo e devolve o código de saída do processo de teste.
- * @return 0 se todos passaram, 1 se houve falha.
+ * @brief Prints the summary and returns the test process exit code.
+ * @return 0 if all passed, 1 on any failure.
  */
 int test_report(void);
 

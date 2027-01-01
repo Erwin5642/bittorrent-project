@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Abre uma sessão tmux: o roteiro num painel, cada log de processo noutro.
-# O harness em si continua sendo tests/e2e/run.sh.
+# Opens a tmux session: the script in one pane, each process log in another.
+# The harness itself is still tests/e2e/run.sh.
 
 set -euo pipefail
 
@@ -9,12 +9,12 @@ LOG_DIR="$ROOT/tests/e2e/logs"
 SESSION="${FLOW_TMUX_SESSION:-bittorrent-flow}"
 
 if ! command -v tmux >/dev/null 2>&1; then
-    echo "tmux não encontrado" >&2
+    echo "tmux not found" >&2
     exit 1
 fi
 
 if [[ -n "${TMUX:-}" ]]; then
-    echo "Já está dentro do tmux. Saia desta sessão e rode de novo." >&2
+    echo "Already inside tmux. Leave this session and run again." >&2
     exit 1
 fi
 
@@ -45,10 +45,10 @@ pane_cmd() {
     printf '%s' "$cmd"
 }
 
-# Primeiro o harness, no painel largo. Os tails nascem ao lado, ainda com
-# largura sobrando, e o layout main-vertical empilha eles à direita.
-tmux new-session -d -s "$SESSION" -n fluxo -x 160 -y 50 -c "$ROOT" \
-    "FLOW_WATCH=1 bash tests/e2e/run.sh; echo; echo \"[harness] encerrou com \$?\"; read"
+# The harness goes first, in the wide pane. The tails are created beside it while
+# there is still width to spare, and the main-vertical layout stacks them on the right.
+tmux new-session -d -s "$SESSION" -n flow -x 160 -y 50 -c "$ROOT" \
+    "FLOW_WATCH=1 bash tests/e2e/run.sh; echo; echo \"[harness] exited with \$?\"; read"
 tmux select-pane -t "$SESSION:" -T "harness"
 
 add_tail() {
@@ -62,9 +62,9 @@ add_tail "sp5101" "$LOG_DIR/sp5101.log"
 add_tail "sp5102" "$LOG_DIR/sp5102.log"
 add_tail "sp5103" "$LOG_DIR/sp5103.log"
 add_tail "sp5102-rejoin" "$LOG_DIR/sp5102-rejoin.log"
-add_tail "clientes" "${client_logs[@]/#/$LOG_DIR/}"
+add_tail "clients" "${client_logs[@]/#/$LOG_DIR/}"
 
-tmux select-pane -t "$SESSION:fluxo.0"
+tmux select-pane -t "$SESSION:flow.0"
 tmux select-layout -t "$SESSION" main-vertical
 tmux set-option -t "$SESSION" pane-border-status top
 tmux set-option -t "$SESSION" pane-border-format ' #{pane_title} '
@@ -73,4 +73,4 @@ if [[ -t 1 ]]; then
     exec tmux attach -t "$SESSION"
 fi
 
-echo "Sessão $SESSION pronta. Anexe com: tmux attach -t $SESSION"
+echo "Session $SESSION ready. Attach with: tmux attach -t $SESSION"

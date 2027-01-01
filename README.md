@@ -70,7 +70,7 @@ sudo dnf install gcc make openssl-devel zlib-ng-compat-devel lz4-devel python3
 
 ```bash
 make          # builds bin/superpeer, bin/client (and bin/node, used by the harnesses)
-make test     # runs the unit tests; every binary ends with "testes ok"
+make test     # runs the unit tests; every binary ends with "tests ok"
 ```
 
 ### Run a local network
@@ -110,12 +110,12 @@ cp tests/cluster/cluster.conf.example tests/cluster/cluster.conf   # edit hosts 
 tests/cluster/cluster.sh copy-keys && tests/cluster/cluster.sh check
 tests/cluster/cluster.sh deploy
 tests/cluster/run.sh smoke       # one upload and one download across machines
-tests/cluster/run.sh final       # one phase per requirement; writes tests/cluster/out/relatorio.md
-tests/cluster/run.sh carga       # every client uploading and downloading at once
+tests/cluster/run.sh final       # one phase per requirement; writes tests/cluster/out/report.md
+tests/cluster/run.sh load        # every client uploading and downloading at once
 tests/cluster/tui/run.sh         # terminal UI on top of the harness
 ```
 
-Useful variables: `CLUSTER_CONF` (alternative config file), `CLUSTER_KEEP=1` (keep the cluster running after a scenario) and `WAVE=<n>` (limit how many clients act at once in `carga`).
+Useful variables: `CLUSTER_CONF` (alternative config file), `CLUSTER_KEEP=1` (keep the cluster running after a scenario) and `WAVE=<n>` (limit how many clients act at once in `load`).
 
 ### End-user app
 
@@ -124,7 +124,7 @@ make -C rendezvous && rendezvous/rendezvous -p 7000 -t 60 -v   # on a reachable 
 make && app/run.sh                                             # on each user machine
 ```
 
-The app creates `app/.venv` on its first run. Enter the rendezvous address in the *Configuração* tab. `rendezvous/deploy.sh up` deploys the server to an AWS EC2 instance. The app reads two optional variables: `BT_BIN_DIR` (default `bin/`) and `BT_DATA_DIR` (default `app/data/`). See [`app/README.md`](app/README.md) and [`rendezvous/README.md`](rendezvous/README.md).
+The app creates `app/.venv` on its first run. Enter the rendezvous address in the *Settings* tab. `rendezvous/deploy.sh up` deploys the server to an AWS EC2 instance. The app reads two optional variables: `BT_BIN_DIR` (default `bin/`) and `BT_DATA_DIR` (default `app/data/`). See [`app/README.md`](app/README.md) and [`rendezvous/README.md`](rendezvous/README.md).
 
 ## Results
 
@@ -138,7 +138,7 @@ Known limitations:
 
 ## Context
 
-This is a finished academic project, built for the Distributed Programming course (Programação Distribuída) of the Computer Science program at UEMS (Universidade Estadual de Mato Grosso do Sul) in 2026. Some log messages and component READMEs are in Portuguese.
+This is a finished academic project, built in 2026 for the Distributed Programming course of the Computer Science program at the State University of Mato Grosso do Sul (UEMS).
 
 **Authors:** Joao Vitor Antunes da Silva and Guilherme Zanan Piveta.
 

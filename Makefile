@@ -9,7 +9,7 @@ SRC_DIR = src
 
 SUPERPEER_SRC = $(SRC_DIR)/superpeer/superpeer.c
 
-# Módulos compartilhados (objetos em obj/, fontes em src/common/)
+# Shared modules (objects in obj/, sources in src/common/)
 COMMON_OBJS = \
 	$(OBJ_DIR)/common/node.o \
 	$(OBJ_DIR)/common/config.o \
@@ -24,7 +24,7 @@ LFU_OBJ = $(OBJ_DIR)/superpeer/lfu.o
 SUPERPEER_MAIN_OBJ = $(OBJ_DIR)/superpeer/main.o
 PEER_MAIN_OBJ = $(OBJ_DIR)/peer/peer.o
 
-# Módulos do pipeline de arquivos do peer (CP2)
+# Peer file pipeline modules (CP2)
 PEER_OBJS = \
 	$(OBJ_DIR)/peer/upload.o \
 	$(OBJ_DIR)/peer/download.o \
@@ -33,7 +33,7 @@ PEER_OBJS = \
 	$(OBJ_DIR)/peer/storage.o \
 	$(OBJ_DIR)/peer/session.o
 
-# Executáveis a gerar
+# Executables to build
 TARGETS = $(BIN_DIR)/superpeer $(BIN_DIR)/node $(BIN_DIR)/client
 TEST_NODE = $(BIN_DIR)/test_node
 TEST_CONFIG = $(BIN_DIR)/test_config
@@ -56,7 +56,7 @@ TEST_LFU = $(BIN_DIR)/test_lfu
 TEST_NETWORK = $(BIN_DIR)/test_network
 TEST_UTILS_OBJ = $(OBJ_DIR)/tests/unit/utils/test_utils.o
 
-# Alvo padrão: cria os diretórios e gera tudo
+# Default target: create directories and build everything
 all: $(BIN_DIR) $(OBJ_DIR) $(TARGETS)
 
 test: $(TEST_NODE) $(TEST_CONFIG) $(TEST_SUPERPEER) $(TEST_METADATA) $(TEST_COMPRESSION) $(TEST_FILE_PIPELINE) $(TEST_STORAGE) $(TEST_SESSION) $(TEST_UPLOAD) $(TEST_DOWNLOAD) $(TEST_CHUNK_WIRE) $(TEST_CHUNK_SERVICE) $(TEST_CHORD) $(TEST_CHORD_RING) $(TEST_SMR) $(TEST_2PC) $(TEST_IST) $(TEST_LFU) $(TEST_NETWORK)
@@ -86,7 +86,7 @@ $(BIN_DIR):
 $(OBJ_DIR):
 	mkdir -p $(OBJ_DIR)
 
-# Ligação
+# Linking
 $(BIN_DIR)/superpeer: $(SUPERPEER_OBJ) $(METADATA_OBJ) $(SMR_OBJ) $(CHORD_OBJ) $(LFU_OBJ) $(SUPERPEER_MAIN_OBJ) $(OBJ_DIR)/peer/storage.o $(COMMON_OBJS) | $(BIN_DIR)
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
@@ -153,12 +153,12 @@ $(BIN_DIR)/test_network: tests/unit/common/test_network.c $(OBJ_DIR)/common/netw
 $(BIN_DIR)/test_lfu: tests/unit/superpeer/test_lfu.c $(LFU_OBJ) $(TEST_UTILS_OBJ) | $(BIN_DIR)
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
-# Compila tests/foo.c em obj/tests/foo.o
+# Compile tests/foo.c into obj/tests/foo.o
 $(OBJ_DIR)/tests/%.o: tests/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(DEPFLAGS) -c $< -o $@
 
-# Compila src/foo.c em obj/foo.o (preserva common/ e superpeer/)
+# Compile src/foo.c into obj/foo.o (preserves common/ and superpeer/)
 $(OBJ_DIR)/%.o: $(SRC_DIR)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(DEPFLAGS) -c $< -o $@
@@ -167,7 +167,7 @@ $(OBJ_DIR)/%.o: $(SRC_DIR)/%.c
 	$(wildcard $(OBJ_DIR)/peer/*.d) $(wildcard $(OBJ_DIR)/tests/*.d) \
 	$(wildcard $(OBJ_DIR)/tests/*/*.d) $(wildcard $(OBJ_DIR)/tests/*/*/*.d)
 
-# Remove executáveis e objetos
+# Remove executables and objects
 clean:
 	rm -rf $(OBJ_DIR) $(BIN_DIR)
 

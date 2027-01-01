@@ -1,9 +1,9 @@
-#Universidade Estadual de Mato Grosso do Sul
-#Curso de Ciência da Computação
-#Professor Dr. Rubens Barbosa Filho
-#Ano: 2015.
-
 #!/usr/bin/env bash
+# State University of Mato Grosso do Sul (UEMS)
+# Computer Science Program (UEMS)
+# Prof. Dr. Rubens Barbosa Filho
+# Year: 2015
+
 set -u
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -29,22 +29,22 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-printf '=== CHECKPOINT C1 — TCP / PROTOCOLO / FRAMING / CRC ===\n'
+printf '=== CHECKPOINT C1 — TCP / PROTOCOL / FRAMING / CRC ===\n'
 printf 'Root: %s\nPort: %s\n\n' "$ROOT" "$PORT"
 
 if [[ ! -x "$NODE" || ! -x "$CLIENT" ]]; then
-    notok "Executáveis bin/node e bin/client encontrados"
-    printf 'Execute: make\n'
+    notok "bin/node and bin/client executables found"
+    printf 'Run: make\n'
     exit 1
 fi
-ok "compilado"
+ok "built"
 
-# 1) Unit tests do protocolo
+# 1) Protocol unit tests
 make -C "$C1DIR" clean >/dev/null 2>&1
 if make -C "$C1DIR" >/dev/null 2>&1 && "$C1DIR/test_protocol"; then
-    ok "Testes unitários do protocolo"
+    ok "Protocol unit tests"
 else
-    notok "Testes unitários do protocolo"
+    notok "Protocol unit tests"
 fi
 
 # 2) Start server
@@ -61,9 +61,9 @@ for _ in $(seq 1 30); do
     sleep 0.1
 done
 if [[ "$ready" -eq 1 ]]; then
-    ok "Servidor TCP aceita conexões"
+    ok "TCP server accepts connections"
 else
-    notok "Servidor TCP aceita conexões"
+    notok "TCP server accepts connections"
     cat /tmp/c1_ping.err 2>/dev/null || true
 fi
 
@@ -101,17 +101,17 @@ for pid in "${pids[@]}"; do
     if ! wait "$pid"; then concurrent_ok=0; fi
 done
 if [[ "$concurrent_ok" -eq 1 ]] && [[ "$(grep -h -c '^RX PONG' /tmp/c1_ping_*.out | awk '{s+=$1} END{print s+0}')" -eq 20 ]]; then
-    ok "20 clientes concorrentes"
+    ok "20 concurrent clients"
 else
-    notok "20 clientes concorrentes"
+    notok "20 concurrent clients"
 fi
 
 # 7) Server received all expected frames
 rx_count=$(grep -c '^RX PING' "$LOG" 2>/dev/null || true)
 if [[ "$rx_count" -ge 21 ]]; then
-    ok "Framing/processamento de mensagens no servidor"
+    ok "Server-side message framing/processing"
 else
-    notok "Framing/processamento de mensagens no servidor (RX PING=$rx_count)"
+    notok "Server-side message framing/processing (RX PING=$rx_count)"
 fi
 
 # 8) Invalid header version — raw socket test implemented in Python stdlib only
@@ -133,25 +133,25 @@ finally:
 sys.exit(0 if data == b'' else 1)
 PY
 if [[ $? -eq 0 ]]; then
-    ok "Rejeição de versão de protocolo inválida"
+    ok "Invalid protocol version rejected"
 else
-    notok "Rejeição de versão de protocolo inválida"
+    notok "Invalid protocol version rejected"
 fi
 
 # 9) Log sanity
 if grep -q "Node $NAME started" "$LOG" && grep -q 'NodeID:' "$LOG"; then
-    ok "Inicialização e identificação do nó"
+    ok "Node startup and identification"
 else
-    notok "Inicialização e identificação do nó"
+    notok "Node startup and identification"
 fi
 
-printf '\n=== RESULTADO C1 ===\n'
+printf '\n=== C1 RESULT ===\n'
 printf 'PASS: %d\nFAIL: %d\n' "$pass" "$fail"
 if [[ "$fail" -eq 0 ]]; then
-    printf 'CHECKPOINT C1: APROVADO\n'
+    printf 'CHECKPOINT C1: PASSED\n'
     exit 0
 else
-    printf 'CHECKPOINT C1: REPROVADO\n'
-    printf 'Log do servidor: %s\n' "$LOG"
+    printf 'CHECKPOINT C1: FAILED\n'
+    printf 'Server log: %s\n' "$LOG"
     exit 1
 fi
