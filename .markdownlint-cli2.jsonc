@@ -1,12 +1,8 @@
 {
-  // Config do markdownlint-cli2 para o repositório. Mantém as regras
-  // default, exceto:
-  // - MD013 (comprimento de linha): desligada porque a documentação dos
-  //   checkpoints (descriptions/plans/deliverable) é prosa em pt-br, não
-  //   código, e parágrafos longos em uma linha só são normais.
+  // Default rules, except MD013 (line length): prose paragraphs are kept on
+  // a single line.
   "config": {
     "default": true,
     "MD013": false
-  },
-  "ignores": ["third_party/**"]
+  }
 }

@@ -1,0 +1,33 @@
+# Test cluster topology. Copy to cluster.conf and adjust.
+# cluster.conf is kept out of git (it holds the team's IPs and users).
+#
+# Each host generates its own `sps` Super Peers and `clients` clients. Names are
+# global (SP1..SPn, C1..Cm) and ports come from the bases below. The Super Peer
+# roster and each client's .conf are GENERATED from this file
+# (tests/cluster/out/stage/<host>/) and sent to the machines.
+#
+# Note: the roster identifies each Super Peer by port only, so Super Peer ports
+# must be unique across the whole cluster, even on different machines.
+# The parser accepts at most 64 Super Peers (about 21 machines with 3 each).
+
+# ---- defaults ------------------------------------------------------------
+set sp_per_host        3
+set clients_per_host   30
+set sp_port_base       5100      # SP k (global, starting at 1) uses port base+k
+set client_port_base   9000      # only part of the client identity; it does not listen
+set remote_dir         ~/bittorrent-project
+set ssh_opts           -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5
+
+# ---- machines -----------------------------------------------------------
+# host <alias> <user@address | local> [ip=IP] [dir=DIR] [sps=N] [clients=N] [sp_ports=P1,P2,P3]
+# ip=   IP the OTHER machines use to reach this one (default: the ssh target address)
+# dir=  where the project lives on that machine (default: remote_dir)
+# sp_ports=  this machine's Super Peer ports, instead of base+k
+host m1  user@192.168.18.11
+host m2  user@192.168.18.12
+host m3  user@lab-pc3.local   ip=192.168.18.13
+# host m4  user@192.168.18.14  sps=2 clients=10 dir=/opt/bt
+
+# ---- standalone (optional) ---------------------------------------------------
+# node   <name> superpeer <host> <port> [priority]
+# client <name> <host> [entry-super-peer] [port=P]
