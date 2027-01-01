@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Executa um cenário de tests/cluster/scenarios/<nome>.sh contra o cluster do cluster.conf.
-# uso: tests/cluster/run.sh <smoke|final|carga|professor>
+# uso: tests/cluster/run.sh <smoke|final|carga>
 #
 # Ao terminar (bem ou mal) grava tests/cluster/out/relatorio.md e derruba o cluster.
 # CLUSTER_KEEP=1 deixa tudo de pé para inspeção.

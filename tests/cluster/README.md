@@ -1,9 +1,7 @@
-# Harness distribuído (CP6)
+# Harness distribuído
 
 Sobe Super Peers e clientes em várias máquinas por ssh, a partir de um arquivo
-de configuração, e roda os cenários de demonstração do Checkpoint 6. O plano e
-as decisões estão em
-[`docs/checkpoint-06-integration/plans/harness-distribuido.md`](../../docs/checkpoint-06-integration/plans/harness-distribuido.md).
+de configuração, e roda os cenários de demonstração do sistema completo.
 
 Os clientes **não morrem depois de um comando**: cada um é um
 `bin/client --interactive` que fica aberto até receber `quit`, e aceita comandos
@@ -163,9 +161,8 @@ Qualquer comando do `cluster.sh` vale no console. Ctrl-D sai sem derrubar o clus
 | Cenário | O que faz |
 | --- | --- |
 | `smoke` | Sobe tudo, um upload, um download em outra máquina e confere o `LogIndex` |
-| `final` | Roteiro do CP6, uma fase por item da lista do professor (abaixo) |
+| `final` | Roteiro completo, uma fase por requisito da especificação (abaixo) |
 | `carga` | Todos os clientes ao mesmo tempo: cada um envia um arquivo e baixa o do seguinte. `WAVE=<n>` limita quantos agem por vez |
-| `professor` | Encaixe para o conjunto de testes do professor |
 
 Fases do `final`: Bully e Chord no boot, SMR e 2PC (uploads A, B, C), lookup pelo
 ObjectID, Gossip e detecção (`kill -9`), 2PC com um participante fora (D, E), IST na

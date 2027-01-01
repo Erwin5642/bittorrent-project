@@ -87,18 +87,18 @@ push_tree() {
         REXEC_TIMEOUT=300 rexec "$h" "mkdir -p \"$dest_expr\" && tar -C \"$dest_expr\" -xf -"
 }
 
-# Código do projeto para o host. O que é gerado em cada máquina não vai.
+# Código do projeto para o host. O que é gerado em cada máquina não vai, nem os
+# dotfiles da raiz (git, IDE, CI, ferramentas locais) e a documentação.
 sync_code() {
     local h="$1"
     if host_is_local "$h" && [[ "$(host_dir_expr "$h")" == "$PROJECT_ROOT_REAL" ]]; then
         return 0
     fi
     push_tree "$h" "$PROJECT_ROOT_REAL" "$(host_dir_expr "$h")" \
-        ./.git ./.worktrees ./.idea ./bin ./obj ./data ./storage ./tests/data \
-        ./docs ./.github./tests/flow/logs ./tests/flow/out ./tests/cluster/logs ./tests/cluster/out \
-        ./tests/cluster/cluster.conf ./run \
-        ./app/data ./app/.venv ./tests/cluster/tui/.venv ./.cache \
-        ./tests/c1/logs ./compile_commands.json __pycache__
+        './.[!.]*' './*.md' ./bin ./obj ./storage ./run ./docs ./LICENSE \
+        ./tests/shared/data ./tests/e2e/logs ./tests/e2e/out ./tests/checkpoints/c1/logs \
+        ./tests/cluster/logs ./tests/cluster/out ./tests/cluster/cluster.conf \
+        ./app/data ./app/.venv ./tests/cluster/tui/.venv ./compile_commands.json __pycache__
 }
 
 # Roda uma função para cada host em paralelo; a saída de cada um leva o prefixo [host].

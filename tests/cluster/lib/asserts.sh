@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Conferências dos cenários. As de log (wait_log, assert_round, assert_log_sequence,
 # assert_lines_in_order, assert_exact_absent, assert_name_absent) são as do harness de
-# fluxo (tests/flow/lib.sh) e leem os logs espelhados em tests/cluster/logs.
+# fluxo (tests/e2e/lib.sh) e leem os logs espelhados em tests/cluster/logs.
 
-# shellcheck source=../../flow/lib.sh
-source "$CLUSTER_DIR/../flow/lib.sh"
+# shellcheck source=../../e2e/lib.sh
+source "$CLUSTER_DIR/../e2e/lib.sh"
 
-# O flow/lib.sh instala um trap que mata PIDS locais; aqui quem encerra é o cluster.
+# O e2e/lib.sh instala um trap que mata PIDS locais; aqui quem encerra é o cluster.
 trap - EXIT INT TERM
 
 FLOW_LOG="$LOGS"

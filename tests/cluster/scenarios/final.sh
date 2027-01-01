@@ -1,4 +1,4 @@
-# Roteiro do CP6: uma fase por item da lista do professor, com os Super Peers e
+# Roteiro completo: uma fase por requisito da especificação, com os Super Peers e
 # clientes espalhados pelas máquinas do cluster.conf.
 #   Aluno 2: Chord, Gossip, Bully, SMR, 2PC, IST
 #   Aluno 1: upload, download, chunks, compression, cache, replica
