@@ -8,299 +8,299 @@
 
 /**
  * @file smr.h
- * @brief Operation log do Super Peer e aplicação determinística do SMR.
+ * @brief Super Peer operation log and deterministic SMR application.
  *
- * Uma entrada é um registro. O coordenador define @c log_index, @c version e
- * checksum, enquanto isso, os outros instalam a mesma entrada. O lock do log fica em
- * @c superpeer_t e não é segurado durante connect ou send.
+ * An entry is a record. The coordinator sets @c log_index, @c version, and the
+ * checksum, while the others install the same entry. The log lock lives in
+ * @c superpeer_t and is not held during connect or send.
  */
 
-/** Teto de entradas do log em memória. Não é limite do fio. */
+/** Ceiling on in-memory log entries. It is not a wire limit. */
 #define SMR_LOG_MAX 256
 
-/** Prazo do connect das mensagens do 2PC e do IST, em milissegundos. */
+/** Connect deadline for 2PC and IST messages, in milliseconds. */
 #define SMR_CONNECT_TIMEOUT_MS 2000
-/** Prazo de cada send e recv do 2PC e do IST: voto, ACK da decisão, SNAPSHOT e STATE_TRANSFER. */
+/** Deadline of each send and recv of the 2PC and IST: vote, decision ACK, SNAPSHOT, and STATE_TRANSFER. */
 #define SMR_IO_TIMEOUT_MS 5000
 /**
- * Prazo de quem encaminhou a proposta esperando o coordenador fechar a rodada.
- * Precisa ficar acima da soma dos prazos de uma rodada e da pausa
- * @c BT_PAUSE_AFTER_PREPARE usada na demonstração.
+ * Deadline for whoever forwarded the proposal while waiting for the coordinator to close the round.
+ * Must stay above the sum of the deadlines of a round and of the
+ * @c BT_PAUSE_AFTER_PREPARE pause used in the demo.
  */
 #define SMR_FORWARD_TIMEOUT_MS 120000
-/** Silêncio do coordenador, depois do YES, antes de o participante perguntar o desfecho. */
+/** Coordinator silence, after the YES, before the participant asks for the outcome. */
 #define SMR_DECISION_POLL_MS 5000
-/** Espera até o IST que corrige um buraco no log. Deixa um COMMIT em voo chegar antes. */
+/** Wait before the IST that fixes a hole in the log. Lets an in-flight COMMIT arrive first. */
 #define SMR_IST_RETRY_DELAY_MS 1000
-/** Tentativas, entre as esperas, de fechar um slot PREPARED sem decisão. */
+/** Attempts, between waits, to close a PREPARED slot without a decision. */
 #define SMR_SETTLE_TRIES 12
 
 struct superpeer;
 
 /**
- * @brief Fase local de uma transação do 2PC.
+ * @brief Local phase of a 2PC transaction.
  *
- * O slot ocupa @c SMR_TX_PREPARED. @c SMR_TX_COMMITTED e @c SMR_TX_ABORTED
- * são decisões: a hash table só muda na primeira.
+ * The slot occupies @c SMR_TX_PREPARED. @c SMR_TX_COMMITTED and @c SMR_TX_ABORTED
+ * are decisions: the hash table changes only on the first.
  */
 typedef enum {
-  SMR_TX_NONE = 0,      /**< Sem transação no slot. */
-  SMR_TX_PREPARED = 1,  /**< Entrada guardada, ainda fora da hash table. */
-  SMR_TX_COMMITTED = 2, /**< Decisão de aplicar, ou registro de COMMIT. */
-  SMR_TX_ABORTED = 3    /**< Decisão de descartar, ou registro de ABORT. */
+  SMR_TX_NONE = 0,      /**< No transaction in the slot. */
+  SMR_TX_PREPARED = 1,  /**< Entry stored, still outside the hash table. */
+  SMR_TX_COMMITTED = 2, /**< Decision to apply, or COMMIT record. */
+  SMR_TX_ABORTED = 3    /**< Decision to discard, or ABORT record. */
 } smr_tx_phase_t;
 
 /**
- * @brief Oferta do IST: marco de checkpoint e quantas entradas o pedinte não tem.
+ * @brief IST offer: checkpoint mark and how many entries the requester lacks.
  *
- * O corpo são as entradas com @c log_index maior que o @c last_applied do
- * pedinte. O formato no fio de @c SNAPSHOT e @c STATE_TRANSFER espera o
- * contrato com o Aluno 1.
+ * The body is the entries with @c log_index greater than the requester's
+ * @c last_applied. The wire format of @c SNAPSHOT and @c STATE_TRANSFER awaits
+ * the contract with Student 1.
  */
 typedef struct {
-  uint64_t checkpoint_index;    /**< Marco já gravado no log de origem. */
-  uint64_t source_last_applied; /**< @c last_applied de quem oferece. */
-  size_t missing_count;         /**< Entradas com índice acima do pedinte. */
+  uint64_t checkpoint_index;    /**< Mark already written in the source log. */
+  uint64_t source_last_applied; /**< @c last_applied of the offerer. */
+  size_t missing_count;         /**< Entries with index above the requester's. */
 } smr_ist_offer_t;
 
 /**
- * @brief Log local, em ordem crescente de @c log_index.
+ * @brief Local log, in ascending @c log_index order.
  *
- * @c count é o número de entradas seladas. @c last_applied é 0 enquanto
- * nenhuma foi instalada na hash table; a próxima entrada aplicável é
- * @c last_applied + 1. Buraco não avança @c last_applied. O slot
- * @c prepared fica fora da tabela até @c smr_tx_finish em @c SMR_TX_COMMITTED.
+ * @c count is the number of sealed entries. @c last_applied is 0 while none
+ * has been installed in the hash table; the next applicable entry is
+ * @c last_applied + 1. A hole does not advance @c last_applied. The
+ * @c prepared slot stays outside the table until @c smr_tx_finish with @c SMR_TX_COMMITTED.
  */
 typedef struct {
-  smr_entry_t entries[SMR_LOG_MAX]; /**< Entradas em [0, count). O log é dono de @c stored.chunk_hashes. */
-  size_t count;                     /**< Entradas seladas. */
-  uint64_t last_applied;            /**< Maior índice já instalado, ou 0. */
-  uint64_t checkpoint_index;        /**< Último índice marcado como checkpoint, ou 0. */
-  smr_tx_phase_t prepared_phase;    /**< @c SMR_TX_PREPARED enquanto o slot está ocupado. */
-  smr_entry_t prepared;             /**< Entrada do slot. O log é dono de @c stored.chunk_hashes. */
+  smr_entry_t entries[SMR_LOG_MAX]; /**< Entries in [0, count). The log owns @c stored.chunk_hashes. */
+  size_t count;                     /**< Sealed entries. */
+  uint64_t last_applied;            /**< Highest index already installed, or 0. */
+  uint64_t checkpoint_index;        /**< Last index marked as a checkpoint, or 0. */
+  smr_tx_phase_t prepared_phase;    /**< @c SMR_TX_PREPARED while the slot is occupied. */
+  smr_entry_t prepared;             /**< Slot entry. The log owns @c stored.chunk_hashes. */
 } smr_log_t;
 
 /**
- * @brief Zera o log. Não libera hashes; o log precisa estar vazio.
- * @param log Destino; o caller aloca.
+ * @brief Zeroes the log. Does not release hashes; the log must be empty.
+ * @param log Destination; the caller allocates.
  */
 void smr_log_init(smr_log_t *log);
 
 /**
- * @brief Libera os hashes de cada entrada e do slot PREPARED, e deixa o log vazio.
- * @param log Log a esvaziar. Nulo é ignorado.
+ * @brief Releases the hashes of each entry and of the PREPARED slot, and leaves the log empty.
+ * @param log Log to empty. Null is ignored.
  */
 void smr_log_shutdown(smr_log_t *log);
 
 /**
- * @brief Grava o SHA-256 do comando em @c entry->checksum.
+ * @brief Writes the SHA-256 of the command into @c entry->checksum.
  *
- * O campo @c checksum entra zerado nessa conta. @c timestamp já é o
- * @c log_index. O relógio de parede não entra.
- * @param entry Entrada já preenchida, com @c log_index e @c version selados.
- * @return 1 em sucesso, 0 se @p entry for nulo ou o SHA-256 falhar.
+ * The @c checksum field enters this computation zeroed. @c timestamp is already
+ * the @c log_index. The wall clock is not used.
+ * @param entry Entry already filled, with @c log_index and @c version sealed.
+ * @return 1 on success, 0 if @p entry is null or the SHA-256 fails.
  */
 int smr_entry_seal_checksum(smr_entry_t *entry);
 
 /**
- * @brief Confere @c entry->checksum contra o comando canônico.
- * @param entry Entrada recebida.
- * @return 1 se o checksum fecha, 0 se @p entry for nulo ou o digest divergir.
+ * @brief Checks @c entry->checksum against the canonical command.
+ * @param entry Received entry.
+ * @return 1 if the checksum matches, 0 if @p entry is null or the digest differs.
  */
 int smr_entry_checksum_ok(const smr_entry_t *entry);
 
 /**
- * @brief Instala uma entrada na hash table, em ordem de @c log_index.
+ * @brief Installs an entry into the hash table, in @c log_index order.
  *
- * Índice já aplicado é no-op e devolve sucesso. Índice maior que
- * @c last_applied + 1 não escreve na tabela. Checksum divergente também não.
- * @c SMR_OP_DELETE passa por @c metadata_table_delete. @c SMR_OP_STORE e
- * @c SMR_OP_UPDATE passam por @c metadata_table_install.
- * @param log Log que registra @c last_applied.
- * @param table Hash table do mesmo Super Peer. Quem chama serializa o acesso.
- * @param entry Entrada a aplicar. O log copia o que precisar.
- * @return 1 se aplicou ou se o índice já estava aplicado, 0 se argumento
- *         nulo, checksum inválido, buraco ou tabela cheia.
+ * An already-applied index is a no-op and returns success. An index greater than
+ * @c last_applied + 1 does not write to the table. A mismatched checksum does not either.
+ * @c SMR_OP_DELETE goes through @c metadata_table_delete. @c SMR_OP_STORE and
+ * @c SMR_OP_UPDATE go through @c metadata_table_install.
+ * @param log Log that records @c last_applied.
+ * @param table Hash table of the same Super Peer. The caller serializes access.
+ * @param entry Entry to apply. The log copies what it needs.
+ * @return 1 if it applied or if the index was already applied, 0 on null
+ *         argument, invalid checksum, hole, or full table.
  */
 int smr_log_apply(smr_log_t *log, metadata_table_t *table, const smr_entry_t *entry);
 
 /**
- * @brief Aceita ou recusa uma entrada no slot @c PREPARED, sem escrever na tabela.
+ * @brief Accepts or refuses an entry in the @c PREPARED slot, without writing to the table.
  *
- * O voto é YES quando o checksum fecha, @c log_index é @c last_applied + 1
- * e o slot está livre. Qualquer outra situação é NO e o slot não muda.
- * @param log Log que guarda o slot.
- * @param entry Entrada já selada. O log copia o que precisar.
- * @return 1 se a entrada ficou no slot, 0 se o voto é NO ou o argumento é nulo.
+ * The vote is YES when the checksum matches, @c log_index is @c last_applied + 1,
+ * and the slot is free. Any other situation is NO and the slot does not change.
+ * @param log Log that holds the slot.
+ * @param entry Already-sealed entry. The log copies what it needs.
+ * @return 1 if the entry stayed in the slot, 0 if the vote is NO or the argument is null.
  */
 int smr_prepare_vote(smr_log_t *log, const smr_entry_t *entry);
 
 /**
- * @brief Diz se um voto NO de @c PREPARE veio de um buraco no log.
+ * @brief Tells whether a NO vote on @c PREPARE came from a hole in the log.
  *
- * Há buraco quando o @c log_index da entrada passa de @c last_applied + 1: este
- * nó perdeu um ou mais COMMITs e só o IST o põe em dia. Índice já aplicado, slot
- * ocupado e checksum ruim não são buraco.
- * @param log Log local.
- * @param entry Entrada do @c PREPARE.
- * @return 1 se há buraco, 0 caso contrário ou se algum argumento for nulo.
+ * There is a hole when the entry's @c log_index exceeds @c last_applied + 1: this
+ * node missed one or more COMMITs and only the IST brings it up to date. An
+ * already-applied index, an occupied slot, and a bad checksum are not holes.
+ * @param log Local log.
+ * @param entry Entry of the @c PREPARE.
+ * @return 1 if there is a hole, 0 otherwise or if any argument is null.
  */
 int smr_vote_hole(const smr_log_t *log, const smr_entry_t *entry);
 
 /**
- * @brief Fecha a rodada a partir dos votos.
+ * @brief Closes the round from the votes.
  *
- * Sem participante (@p n == 0) a decisão é @c SMR_TX_COMMITTED: o coordenador
- * sozinho comita. Um NO basta para @c SMR_TX_ABORTED.
- * @param yes 1 para YES e 0 para NO. Pode ser nulo se @p n for 0.
- * @param n Quantidade de votos remotos.
- * @return @c SMR_TX_COMMITTED ou @c SMR_TX_ABORTED.
+ * With no participant (@p n == 0) the decision is @c SMR_TX_COMMITTED: the
+ * coordinator alone commits. A single NO is enough for @c SMR_TX_ABORTED.
+ * @param yes 1 for YES and 0 for NO. May be null if @p n is 0.
+ * @param n Number of remote votes.
+ * @return @c SMR_TX_COMMITTED or @c SMR_TX_ABORTED.
  */
 smr_tx_phase_t smr_tx_decide_votes(const int *yes, size_t n);
 
 /**
- * @brief Decisão quando o coordenador some durante o @c PREPARE.
+ * @brief Decision when the coordinator disappears during @c PREPARE.
  *
- * Algum sobrevivente em @c SMR_TX_COMMITTED fecha em COMMIT. Sem nenhum
- * COMMIT, inclusive lista vazia, a decisão é @c SMR_TX_ABORTED.
- * @param phases Fase vista em cada sobrevivente. Nulo vale lista vazia.
- * @param n Quantidade de fases.
- * @return @c SMR_TX_COMMITTED ou @c SMR_TX_ABORTED.
+ * If any survivor is in @c SMR_TX_COMMITTED, the outcome is COMMIT. With no
+ * COMMIT, including an empty list, the decision is @c SMR_TX_ABORTED.
+ * @param phases Phase seen at each survivor. Null counts as an empty list.
+ * @param n Number of phases.
+ * @return @c SMR_TX_COMMITTED or @c SMR_TX_ABORTED.
  */
 smr_tx_phase_t smr_tx_decide_recover(const smr_tx_phase_t *phases, size_t n);
 
 /**
- * @brief Aplica o slot no COMMIT ou descarta no ABORT.
+ * @brief Applies the slot on COMMIT or discards it on ABORT.
  *
- * @c SMR_TX_COMMITTED passa por @c smr_log_apply. Repetir o mesmo índice não
- * muda @c version. Slot vazio no COMMIT é sucesso: não havia o que aplicar.
- * @c SMR_TX_ABORTED libera o slot e não escreve na tabela.
- * @param log Log com o slot.
- * @param table Hash table do mesmo Super Peer.
- * @param decision @c SMR_TX_COMMITTED ou @c SMR_TX_ABORTED.
- * @return 1 em sucesso, 0 se argumento nulo, decisão desconhecida ou o apply falhar.
+ * @c SMR_TX_COMMITTED goes through @c smr_log_apply. Repeating the same index does
+ * not change @c version. An empty slot on COMMIT is success: there was nothing to apply.
+ * @c SMR_TX_ABORTED releases the slot and does not write to the table.
+ * @param log Log with the slot.
+ * @param table Hash table of the same Super Peer.
+ * @param decision @c SMR_TX_COMMITTED or @c SMR_TX_ABORTED.
+ * @return 1 on success, 0 on null argument, unknown decision, or apply failure.
  */
 int smr_tx_finish(smr_log_t *log, metadata_table_t *table, smr_tx_phase_t decision);
 
 /**
- * @brief Lista as entradas do log estritamente posteriores a @p requester_last.
+ * @brief Lists the log entries strictly after @p requester_last.
  *
- * Não inclui o slot @c PREPARED. @p missing recebe ponteiros para dentro de
- * @p log, em ordem de @c log_index, até @p missing_cap. @c missing_count conta
- * todas, mesmo quando o array não cabe.
- * @param log Log de quem oferece o estado.
- * @param requester_last Último índice que o pedinte já aplicou. 0 pede o log inteiro.
- * @param offer Destino do marco e da contagem. O caller aloca.
- * @param missing Destino dos ponteiros. Pode ser nulo se só a contagem importa.
- * @param missing_cap Capacidade de @p missing.
- * @return 1 em sucesso, 0 se @p log ou @p offer for nulo.
+ * Does not include the @c PREPARED slot. @p missing receives pointers into
+ * @p log, in @c log_index order, up to @p missing_cap. @c missing_count counts
+ * all of them, even when the array does not fit.
+ * @param log Log of the state offerer.
+ * @param requester_last Last index the requester has already applied. 0 asks for the whole log.
+ * @param offer Destination for the mark and the count. The caller allocates.
+ * @param missing Destination for the pointers. May be null if only the count matters.
+ * @param missing_cap Capacity of @p missing.
+ * @return 1 on success, 0 if @p log or @p offer is null.
  */
 int smr_ist_offer(const smr_log_t *log, uint64_t requester_last, smr_ist_offer_t *offer,
                   const smr_entry_t **missing, size_t missing_cap);
 
 /**
- * @brief Sela um @c STORE no log local ou encaminha ao coordenador.
+ * @brief Seals a @c STORE in the local log or forwards it to the coordinator.
  *
- * Sem coordenador conhecido, aplica na tabela local. Com coordenador remoto,
- * só aplica a entrada que voltar no @c LOG_APPEND. Sucessor local não abre
- * socket para si.
- * @param sp Super Peer que recebeu o @c STORE.
- * @param meta Registro publicado pelo peer.
- * @return 1 se a tabela local ficou com o registro, 0 se @p sp ou @p meta
- *         forem nulos ou a réplica falhar.
+ * With no known coordinator, applies to the local table. With a remote coordinator,
+ * it only applies the entry that comes back in the @c LOG_APPEND. A local successor does
+ * not open a socket to itself.
+ * @param sp Super Peer that received the @c STORE.
+ * @param meta Record published by the peer.
+ * @return 1 if the local table ended up with the record, 0 if @p sp or @p meta
+ *         is null or the replica fails.
  */
 int smr_propose_store(struct superpeer *sp, const file_metadata_t *meta);
 
 /**
- * @brief Sela um @c PUT nome/valor no log local ou encaminha ao coordenador.
+ * @brief Seals a @c PUT name/value in the local log or forwards it to the coordinator.
  *
- * O ObjectID é SHA-256(nome || valor). O valor não vira campo da entrada:
- * entra só na conta do ObjectID e do checksum.
- * @param sp Super Peer que recebeu o @c PUT. No harness, a porta 5101.
- * @param name Nome lógico, NUL-terminated.
- * @param value Bytes do valor. Pode ser vazio só se @p value_len for 0.
- * @param value_len Tamanho de @p value.
- * @return 1 se a tabela local ficou com o nome, 0 se argumento inválido ou
- *         a réplica falhar.
+ * The ObjectID is SHA-256(name || value). The value does not become an entry field:
+ * it only enters the ObjectID and checksum computation.
+ * @param sp Super Peer that received the @c PUT. In the harness, port 5101.
+ * @param name Logical name, NUL-terminated.
+ * @param value Value bytes. May be empty only if @p value_len is 0.
+ * @param value_len Size of @p value.
+ * @return 1 if the local table ended up with the name, 0 on invalid argument or
+ *         replica failure.
  */
 int smr_propose_put(struct superpeer *sp, const char *name, const uint8_t *value, size_t value_len);
 
 /**
- * @brief Avisa o log de quem passou a ser o coordenador.
+ * @brief Notifies the log of who became the coordinator.
  *
- * O novo líder puxa quem estiver à frente e lê a gaveta @c PREPARED dos vivos.
- * Se algum já aplicou o @c COMMIT, os demais também aplicam. Se ninguém
- * aplicou, a rodada aborta. Um seguidor pede @c SNAPSHOT ao coordenador e
- * aplica só o que vier em @c STATE_TRANSFER.
- * @param sp Super Peer que recebeu ou venceu o @c COORDINATOR.
- * @param coordinator_id NodeID anunciado. Nulo limpa o coordenador conhecido.
- * @param i_am_leader 1 se @p coordinator_id é este processo.
+ * The new leader pulls from whoever is ahead and reads the @c PREPARED slot of the live nodes.
+ * If any has already applied the @c COMMIT, the others apply it too. If nobody
+ * applied it, the round aborts. A follower asks the coordinator for a @c SNAPSHOT and
+ * applies only what comes in @c STATE_TRANSFER.
+ * @param sp Super Peer that received or won the @c COORDINATOR.
+ * @param coordinator_id Announced NodeID. Null clears the known coordinator.
+ * @param i_am_leader 1 if @p coordinator_id is this process.
  */
 void smr_on_coordinator(struct superpeer *sp, const node_id_t *coordinator_id, int i_am_leader);
 
 /**
- * @brief Trata um @c LOG_APPEND já lido do socket.
+ * @brief Handles a @c LOG_APPEND already read from the socket.
  *
- * Índice 0 é proposta: o coordenador sela, roda 2PC e responde outro
- * @c LOG_APPEND no mesmo socket. Índice a partir de 1 é réplica: aplica e
- * responde @c ACK. Quem chama não segura o lock do log.
- * @param sp Super Peer que recebeu a mensagem.
- * @param conn Socket da conexão. A resposta sai por aqui.
- * @param hdr Header já validado.
- * @param payload Bytes do corpo, sem o header.
- * @param len Tamanho de @p payload. Tem de bater com @c hdr->pl_size.
- * @return 1 se a entrada foi aplicada ou a proposta foi selada, 0 se o
- *         payload foi recusado.
+ * Index 0 is a proposal: the coordinator seals, runs 2PC, and replies with another
+ * @c LOG_APPEND on the same socket. Index from 1 is a replica: applies and
+ * replies @c ACK. The caller does not hold the log lock.
+ * @param sp Super Peer that received the message.
+ * @param conn Connection socket. The reply goes out through it.
+ * @param hdr Already-validated header.
+ * @param payload Body bytes, without the header.
+ * @param len Size of @p payload. Must match @c hdr->pl_size.
+ * @return 1 if the entry was applied or the proposal was sealed, 0 if the
+ *         payload was refused.
  */
 int smr_ingest_append(struct superpeer *sp, int conn, const pl_header *hdr,
                       const uint8_t *payload, size_t len);
 
 /**
- * @brief Vota um @c PREPARE e, no mesmo socket, espera @c COMMIT ou @c ABORT.
+ * @brief Votes on a @c PREPARE and, on the same socket, waits for @c COMMIT or @c ABORT.
  *
- * YES no fio é @c ACK. NO é @c ERROR. O corpo é o de @c log_append_pack.
- * A hash table só muda se o @c COMMIT seguinte fechar o slot.
- * @param sp Participante.
- * @param conn Socket que já entregou o @c PREPARE. A decisão é lida aqui.
- * @param hdr Header do @c PREPARE.
- * @param payload Corpo, sem o header.
- * @param len Tamanho de @p payload.
- * @return 1 se o voto foi YES e a decisão foi aplicada, 0 se o voto foi NO
- *         ou a decisão foi recusada.
+ * YES on the wire is @c ACK. NO is @c ERROR. The body is that of @c log_append_pack.
+ * The hash table changes only if the following @c COMMIT closes the slot.
+ * @param sp Participant.
+ * @param conn Socket that already delivered the @c PREPARE. The decision is read here.
+ * @param hdr Header of the @c PREPARE.
+ * @param payload Body, without the header.
+ * @param len Size of @p payload.
+ * @return 1 if the vote was YES and the decision was applied, 0 if the vote was NO
+ *         or the decision was refused.
  */
 int smr_ingest_prepare(struct superpeer *sp, int conn, const pl_header *hdr,
                        const uint8_t *payload, size_t len);
 
 /**
- * @brief Fecha o slot com um @c COMMIT ou @c ABORT vindo de outra conexão.
+ * @brief Closes the slot with a @c COMMIT or @c ABORT arriving on another connection.
  *
- * Cobre a queda do coordenador na fase @c PREPARE: o líder novo manda a
- * decisão num socket novo. O corpo tem 24 bytes, @c transaction_id e
- * @c log_index. O slot só fecha se os dois baterem com o @c PREPARED local.
- * @param sp Participante.
- * @param conn Socket da decisão. A resposta sai por aqui.
- * @param hdr Header já validado. O tipo é @c COMMIT ou @c ABORT.
- * @param payload Corpo, sem o header.
- * @param len Tamanho de @p payload.
- * @return 1 se o slot fechou, 0 se a decisão não casa com o slot.
+ * Covers the coordinator going down in the @c PREPARE phase: the new leader sends the
+ * decision on a new socket. The body is 24 bytes, @c transaction_id and
+ * @c log_index. The slot closes only if both match the local @c PREPARED.
+ * @param sp Participant.
+ * @param conn Decision socket. The reply goes out through it.
+ * @param hdr Already-validated header. The type is @c COMMIT or @c ABORT.
+ * @param payload Body, without the header.
+ * @param len Size of @p payload.
+ * @return 1 if the slot closed, 0 if the decision does not match the slot.
  */
 int smr_ingest_decision(struct superpeer *sp, int conn, const pl_header *hdr,
                         const uint8_t *payload, size_t len);
 
 /**
- * @brief Responde um pedido @c SNAPSHOT e em seguida manda o delta.
+ * @brief Answers a @c SNAPSHOT request and then sends the delta.
  *
- * O pedido tem 9 bytes: kind 1 e `last_applied` em big-endian. A resposta
- * tem 46 bytes: kind 2, `checkpoint_index`, `last_applied` da origem,
- * `missing_count`, a fase da gaveta (0 ou 1), o `log_index` dela e o
- * `transaction_id`. Cada entrada que falta sai como @c STATE_TRANSFER no
- * mesmo socket. `missing_count` 0 não manda @c STATE_TRANSFER.
- * @param sp Quem oferece o log.
- * @param conn Socket do pedido.
- * @param hdr Header do @c SNAPSHOT.
- * @param payload Corpo do pedido.
- * @param len Tamanho de @p payload.
- * @return 1 se a resposta saiu, 0 se o pedido foi recusado.
+ * The request is 9 bytes: kind 1 and `last_applied` in big-endian. The reply
+ * is 46 bytes: kind 2, `checkpoint_index`, the source's `last_applied`,
+ * `missing_count`, the slot phase (0 or 1), its `log_index`, and the
+ * `transaction_id`. Each missing entry goes out as @c STATE_TRANSFER on the
+ * same socket. `missing_count` 0 sends no @c STATE_TRANSFER.
+ * @param sp Offerer of the log.
+ * @param conn Request socket.
+ * @param hdr Header of the @c SNAPSHOT.
+ * @param payload Body of the request.
+ * @param len Size of @p payload.
+ * @return 1 if the reply went out, 0 if the request was refused.
  */
 int smr_ingest_snapshot(struct superpeer *sp, int conn, const pl_header *hdr,
                         const uint8_t *payload, size_t len);

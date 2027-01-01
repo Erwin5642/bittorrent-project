@@ -1,6 +1,6 @@
 /*
- * session.c — quebra de linhas de comando do cliente em modo sessão.
- * Código puro (sem rede), para poder ser testado sozinho em tests/peer/test_session.c.
+ * session.c — splits client command lines in session mode.
+ * Pure code (no networking), so it can be tested on its own in tests/peer/test_session.c.
  */
 #include "../../include/peer/session.h"
 
@@ -10,7 +10,7 @@ static int is_blank(char c) {
 	return c == ' ' || c == '\t';
 }
 
-/* Devolve o número de tokens, 0 se a linha for vazia ou comentário, -1 em erro. */
+/* Returns the number of tokens, 0 if the line is empty or a comment, -1 on error. */
 int session_split(char *line, char **argv, size_t cap) {
 	char *p;
 	size_t n = 0;
@@ -39,7 +39,7 @@ int session_split(char *line, char **argv, size_t cap) {
 		argv[n++] = p;
 		out = p;
 		if (*p == '"') {
-			/* token entre aspas: vai até a aspa de fechamento */
+			/* quoted token: runs to the closing quote */
 			p++;
 			argv[n - 1] = out;
 			while (*p != '"') {
@@ -49,7 +49,7 @@ int session_split(char *line, char **argv, size_t cap) {
 			}
 			p++;
 			if (*p != '\0' && !is_blank(*p))
-				return -1; /* texto colado na aspa de fechamento */
+				return -1; /* text stuck to the closing quote */
 			*out = '\0';
 			if (*p != '\0')
 				p++;

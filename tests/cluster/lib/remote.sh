@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
-# Roda NA MÁQUINA REMOTA (é copiado para <projeto>/run/remote.sh).
-# Cuida do ciclo de vida de um processo por nome. Cada processo tem o seu
-# diretório <run>/<nome>/, que é também o diretório de trabalho dele: o storage
-# do Super Peer (data/storage/<porta>) e do cliente (storage/) é relativo a ele.
+# Runs ON THE REMOTE MACHINE (it is copied to <project>/run/remote.sh).
+# Manages the lifecycle of a process by name. Each process has its own
+# directory <run>/<name>/, which is also its working directory: the Super Peer's
+# storage (data/storage/<port>) and the client's (storage/) are relative to it.
 #
-# uso: remote.sh <run-dir> <subcomando> [args...]
-#   start <nome> -- <cmd...>          sobe um Super Peer em segundo plano
-#   start-client <nome> -- <cmd...>   sobe um cliente com stdin = <nome>/in.fifo
-#   alive <nome>...                   imprime "<nome> alive|dead <pid> <vida>"
-#   stop <nome>...                    SIGTERM, depois SIGKILL se não sair em 5 s
-#   kill9 <nome>...                   SIGKILL
-#   send <nome> <linha>               escreve a linha na stdin do cliente
-#   send-lines                        lê "<nome> <linha>" da stdin e envia cada uma
-#   touch <nome>...                   cria <nome>/proc.log (para o tail -F)
-#   tail <nome>...                    tail -n +1 -F nos logs (espelho de log)
-#   token <token> <nome>...           anota "### sync <token>" no fim dos logs
-#   wipe <nome>...                    apaga o diretório do processo
-#   sha256 <arquivo>                  sha256 do arquivo
+# usage: remote.sh <run-dir> <subcommand> [args...]
+#   start <name> -- <cmd...>          starts a Super Peer in the background
+#   start-client <name> -- <cmd...>   starts a client with stdin = <name>/in.fifo
+#   alive <name>...                   prints "<name> alive|dead <pid> <life>"
+#   stop <name>...                    SIGTERM, then SIGKILL if it does not exit within 5 s
+#   kill9 <name>...                   SIGKILL
+#   send <name> <line>                writes the line to the client's stdin
+#   send-lines                        reads "<name> <line>" from stdin and sends each one
+#   touch <name>...                   creates <name>/proc.log (for tail -F)
+#   tail <name>...                    tail -n +1 -F on the logs (log mirror)
+#   token <token> <name>...           appends "### sync <token>" to the end of the logs
+#   wipe <name>...                    deletes the process directory
+#   sha256 <file>                     sha256 of the file
 
 set -u
 
 RUN="${1:?run-dir}"
-CMD="${2:?subcomando}"
+CMD="${2:?subcommand}"
 shift 2
 
 mkdir -p "$RUN"
@@ -40,19 +40,19 @@ start_proc() {
     [[ "${1:-}" == "--" ]] && shift
     mkdir -p "$RUN/$name"
     if is_alive "$name"; then
-        echo "$name já está rodando (pid $(pid_of "$name"))" >&2
+        echo "$name is already running (pid $(pid_of "$name"))" >&2
         return 1
     fi
     life=$(( $(cat "$RUN/$name/life" 2>/dev/null || echo 0) + 1 ))
     echo "$life" >"$RUN/$name/life"
-    # O marcador separa as vidas no log; o espelho local troca de arquivo nele.
+    # The marker separates the lives in the log; the local mirror switches files on it.
     printf '### life %d\n' "$life" >>"$RUN/$name/proc.log"
     cd "$RUN/$name" || return 1
     if [[ "$mode" == client ]]; then
         rm -f in.fifo
         mkfifo in.fifo
-        # O fd 3 é aberto para leitura E escrita: o cliente nunca recebe EOF
-        # enquanto estiver vivo, e quem escreve no FIFO nunca bloqueia.
+        # fd 3 is opened for reading AND writing: the client never gets EOF
+        # while alive, and whoever writes to the FIFO never blocks.
         exec 3<>in.fifo
         setsid nohup stdbuf -oL -eL "$@" <&3 >>proc.log 2>&1 3<&- &
         pid=$!
@@ -64,7 +64,7 @@ start_proc() {
     echo "$pid" >pid
     sleep 0.2
     if ! kill -0 "$pid" 2>/dev/null; then
-        echo "$name morreu logo ao subir (ver $RUN/$name/proc.log)" >&2
+        echo "$name died right after starting (see $RUN/$name/proc.log)" >&2
         return 1
     fi
     echo "$name pid $pid vida $life"
@@ -113,7 +113,7 @@ send)
     name="$1"
     shift
     if ! is_alive "$name"; then
-        echo "$name não está rodando" >&2
+        echo "$name is not running" >&2
         exit 1
     fi
     printf '%s\n' "$*" >"$RUN/$name/in.fifo"
@@ -125,7 +125,7 @@ send-lines)
         if is_alive "$name"; then
             printf '%s\n' "$text" >"$RUN/$name/in.fifo"
         else
-            echo "$name não está rodando" >&2
+            echo "$name is not running" >&2
         fi
     done
     ;;
@@ -157,7 +157,7 @@ sha256)
     sha256sum "$1" | awk '{print $1}'
     ;;
 *)
-    echo "subcomando desconhecido: $CMD" >&2
+    echo "unknown subcommand: $CMD" >&2
     exit 2
     ;;
 esac

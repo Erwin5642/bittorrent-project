@@ -1,28 +1,28 @@
 # Servidor de rendezvous
 
-Guarda o endereço público de cada Super Peer que se registra e devolve endereços de outros
-Super Peers para o recém-chegado usar como `bootstrap`. Um processo em C, sem dependências.
+Stores the public address of each Super Peer that registers and returns the addresses of other
+Super Peers for the newcomer to use as `bootstrap`. A single C process with no dependencies.
 
 ## Protocolo
 
-Texto sobre TCP, **uma conexão = um comando** (porta padrão 7000):
+Text over TCP, **one connection = one command** (default port 7000):
 
-| Comando | Resposta |
+| Command | Response |
 |---|---|
-| `REGISTER <porta> [ip]` | `OK <ip>:<porta>`, até 3 linhas `PEER <ip>:<porta>` (os mais antigos, exceto o próprio), `END` |
-| `UNREGISTER <porta> [ip]` | `OK` |
-| `LIST` | `PEER <ip>:<porta>` para cada registro, `END` |
+| `REGISTER <port> [ip]` | `OK <ip>:<port>`, up to 3 `PEER <ip>:<port>` lines (the oldest, excluding itself), `END` |
+| `UNREGISTER <port> [ip]` | `OK` |
+| `LIST` | `PEER <ip>:<port>` for each registration, `END` |
 | `PING` | `PONG` |
-| `PUNCH <porta> [ip]` | `OK <ip>:<porta> <ip_ext>:<porta_ext>`, uma linha `NODE <ip>:<porta> <ip_ext>:<porta_ext>` por outro nó, `END`. Como `REGISTER`, e guarda o endereço **externo** da conexão (onde o NAT abriu o mapeamento) para o hole punching do app |
-| `WHOAMI` | `OK <ip>:<porta>`: o endereço externo (com a porta) com que o servidor vê esta conexão |
-| `PROBE <rótulo>` | `OK <ip>:<porta>`, uma linha `PEER <rótulo> <ip>:<porta>` por outro rótulo, `END` (usado pelo `nat-probe.py`) |
-| erro | `ERR <motivo>` |
+| `PUNCH <port> [ip]` | `OK <ip>:<port> <ext_ip>:<ext_port>`, one `NODE <ip>:<port> <ext_ip>:<ext_port>` line per other node, `END`. Like `REGISTER`, and also stores the connection's **external** address (where the NAT opened the mapping) for the app's hole punching |
+| `WHOAMI` | `OK <ip>:<port>`: the external address (with port) the server sees for this connection |
+| `PROBE <label>` | `OK <ip>:<port>`, one `PEER <label> <ip>:<port>` line per other label, `END` (used by `nat-probe.py`) |
+| error | `ERR <reason>` |
 
-O IP registrado é o que o servidor enxerga na conexão; a porta é a de escuta do Super Peer,
-informada por ele. O `[ip]` opcional substitui o IP visto (atrás de NAT ou proxy). `REGISTER`
-também renova o registro: sem renovação, ele expira após o TTL (padrão 60 s).
+The registered IP is the one the server sees on the connection; the port is the Super Peer's
+listening port, reported by it. The optional `[ip]` overrides the IP seen (behind NAT or a proxy). `REGISTER`
+also renews the registration: without renewal, it expires after the TTL (default 60 s).
 
-## Uso por script
+## Script usage
 
 ```bash
 rendezvous/rdv.sh 192.168.0.10:7000 register 5100   # OK 192.168.0.20:5100 / PEER ...
@@ -30,63 +30,63 @@ rendezvous/rdv.sh 192.168.0.10:7000 list
 rendezvous/rdv.sh 192.168.0.10:7000 unregister 5100
 ```
 
-Só precisa de bash (usa `/dev/tcp`). Saída: a resposta do servidor sem o `END`. Código de
-saída: `0` ok, `1` o servidor respondeu `ERR`, `2` uso errado, `3` sem conexão ou timeout.
+Only needs bash (uses `/dev/tcp`). Output: the server response without `END`. Exit
+code: `0` ok, `1` the server answered `ERR`, `2` wrong usage, `3` no connection or timeout.
 
-## Executar
+## Running
 
 ```bash
 make -C rendezvous && rendezvous/rendezvous -p 7000 -t 60 -v
 ```
 
-Docker (use `--network host`: com a rede bridge, um cliente na mesma máquina do servidor
-aparece com o IP do gateway do Docker em vez do IP dele):
+Docker (use `--network host`: with the bridge network, a client on the same machine as the server
+shows up with the Docker gateway IP instead of its own):
 
 ```bash
 docker build -t bt-rendezvous rendezvous/
-docker run --rm --network host bt-rendezvous                 # porta 7000
-docker run --rm -p 7000:7000 bt-rendezvous -t 120 -v         # sem host network
+docker run --rm --network host bt-rendezvous                 # port 7000
+docker run --rm -p 7000:7000 bt-rendezvous -t 120 -v         # without host network
 ```
 
-## Teste de hole punching TCP
+## TCP hole punching test
 
-`nat-probe.py` diz se duas máquinas atrás de NAT conseguem abrir uma conexão TCP direta (precisa só de
-Python 3). Cada uma roda, ao mesmo tempo e com rótulos diferentes:
+`nat-probe.py` tells whether two machines behind NAT can open a direct TCP connection (needs only
+Python 3). Each one runs, at the same time and with different labels:
 
 ```bash
-python3 rendezvous/nat-probe.py <host:porta-do-rendezvous> ana     # numa máquina
-python3 rendezvous/nat-probe.py <host:porta-do-rendezvous> beto    # na outra
+python3 rendezvous/nat-probe.py <rendezvous-host:port> alice   # on one machine
+python3 rendezvous/nat-probe.py <rendezvous-host:port> bob     # on the other
 ```
 
-Ele escolhe uma porta local P e, sempre a partir dela, descobre o endereço externo que o NAT deu,
-encontra o do outro lado e tenta conectar nele enquanto escuta em P (simultaneous open). Imprime
-`PUNCH OK` se funcionou. Também avisa se o NAT preserva ou remapeia a porta e se a porta externa
-mudou entre consultas.
+It picks a local port P and, always from it, discovers the external address the NAT assigned,
+finds the other side's address and tries to connect to it while listening on P (simultaneous open). It prints
+`PUNCH OK` on success. It also reports whether the NAT preserves or remaps the port and whether the external port
+changed between queries.
 
-## Deploy na AWS
+## Deploying to AWS
 
-`deploy.sh` e `aws-template.yaml` publicam o servidor numa instância EC2 (Amazon Linux 2023, `t3.micro`) com **IP
-elástico**, imagem no ECR e logs no CloudWatch. Precisa de `aws` CLI v2 autenticada e `docker`.
+`deploy.sh` and `aws-template.yaml` deploy the server to an EC2 instance (Amazon Linux 2023, `t3.micro`) with an **Elastic
+IP**, image in ECR and logs in CloudWatch. Requires an authenticated `aws` CLI v2 and `docker`.
 
 ```bash
-rendezvous/deploy.sh up        # ECR + imagem + stack CloudFormation; imprime host:porta
-rendezvous/deploy.sh status    # endereço + PING no servidor
-rendezvous/deploy.sh logs      # log recente (CloudWatch)
-rendezvous/deploy.sh update    # imagem nova e reinício do container, sem recriar a instância
+rendezvous/deploy.sh up        # ECR + image + CloudFormation stack; prints host:port
+rendezvous/deploy.sh status    # address + PING to the server
+rendezvous/deploy.sh logs      # recent log (CloudWatch)
+rendezvous/deploy.sh update    # new image and container restart, without recreating the instance
 rendezvous/deploy.sh destroy [--purge]
 ```
 
-O endereço impresso (`<ip-elástico>:7000`) é o que vai na aba Configuração do app. Variáveis:
-`AWS_REGION`, `STACK`, `PORT`, `TTL`, `ALLOWED_CIDR` (padrão `0.0.0.0/0`), `INSTANCE_TYPE`.
+The printed address (`<elastic-ip>:7000`) is what goes in the app's Settings tab. Variables:
+`AWS_REGION`, `STACK`, `PORT`, `TTL`, `ALLOWED_CIDR` (default `0.0.0.0/0`), `INSTANCE_TYPE`.
 
-Escolhas: EC2 com `--network host` (o servidor precisa do IP real de cada Super Peer; NAT,
-proxy ou Fargate sem preservação de IP registrariam o endereço errado); IP elástico para o
-endereço sobreviver a reinícios; sem SSH, o acesso é pelo Session Manager (SSM); usa a VPC
-padrão da região. O servidor guarda o estado só em memória: reiniciar a instância esvazia a
-lista até os apps renovarem (a cada 20 s). Atenção: o servidor não tem autenticação; qualquer
-um que alcance a porta pode registrar endereços. Restrinja com `ALLOWED_CIDR` se der.
+Design choices: EC2 with `--network host` (the server needs each Super Peer's real IP; NAT,
+a proxy or Fargate without IP preservation would register the wrong address); an Elastic IP so the
+address survives restarts; no SSH, access is through Session Manager (SSM); uses the region's
+default VPC. The server keeps state in memory only: restarting the instance empties the
+list until the apps renew (every 20 s). Note: the server has no authentication; anyone
+who can reach the port can register addresses. Restrict it with `ALLOWED_CIDR` if possible.
 
-## Limitações
+## Limitations
 
-Atende uma conexão por vez, com timeout de 2 s, e guarda no máximo 256 registros. O servidor
-não verifica se o Super Peer está acessível: só confia no registro e no TTL.
+Serves one connection at a time, with a 2 s timeout, and stores at most 256 registrations. The server
+does not check whether the Super Peer is reachable: it only trusts the registration and the TTL.

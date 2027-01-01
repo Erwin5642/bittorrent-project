@@ -8,122 +8,122 @@
 
 /**
  * @file metadata.h
- * @brief Hash table de metadata do Super Peer, indexada por ObjectID.
+ * @brief Super Peer metadata hash table, indexed by ObjectID.
  *
- * O registro e o layout no fio vivem em @c protocol.h. Este módulo só
- * guarda os registros.
+ * The record and the wire layout live in @c protocol.h. This module only
+ * stores the records.
  */
 
-/** Número máximo de registros na tabela. */
+/** Maximum number of records in the table. */
 #define METADATA_TABLE_MAX 256
 
 /**
- * @brief Slot da hash table. A lista de cada balde é encadeada por @c next.
+ * @brief Hash table slot. The list of each bucket is chained through @c next.
  */
 typedef struct {
-  file_metadata_t meta; /**< Cópia do registro. A tabela é dona de @c chunk_hashes. */
-  int in_use;           /**< 1 se o slot guarda um registro. */
-  int next;             /**< Próximo slot da lista, ou -1. */
+  file_metadata_t meta; /**< Copy of the record. The table owns @c chunk_hashes. */
+  int in_use;           /**< 1 if the slot holds a record. */
+  int next;             /**< Next slot in the list, or -1. */
 } metadata_slot_t;
 
 /**
- * @brief Hash table em memória, encadeada pela chave ObjectID.
+ * @brief In-memory hash table, chained by the ObjectID key.
  *
- * Capacidade fixa. A busca por nome percorre os slots em uso. Quem chama
- * serializa o acesso; a tabela não tem lock próprio.
+ * Fixed capacity. Lookup by name walks the slots in use. The caller
+ * serializes access; the table has no lock of its own.
  */
 typedef struct {
-  metadata_slot_t slots[METADATA_TABLE_MAX]; /**< Pool de registros. */
-  int buckets[METADATA_TABLE_MAX];           /**< Cabeça de cada lista, ou -1. */
-  size_t count;                              /**< Registros em uso. */
+  metadata_slot_t slots[METADATA_TABLE_MAX]; /**< Record pool. */
+  int buckets[METADATA_TABLE_MAX];           /**< Head of each list, or -1. */
+  size_t count;                              /**< Records in use. */
 } metadata_table_t;
 
 /**
- * @brief Zera a tabela. Não libera hashes; a tabela precisa estar vazia.
- * @param table Destino; o caller aloca.
+ * @brief Zeroes the table. Does not release hashes; the table must be empty.
+ * @param table Destination; the caller allocates.
  */
 void metadata_table_init(metadata_table_t *table);
 
 /**
- * @brief Libera os hashes de cada slot e deixa a tabela vazia.
- * @param table Tabela a esvaziar.
+ * @brief Releases the hashes of each slot and leaves the table empty.
+ * @param table Table to empty.
  */
 void metadata_table_clear(metadata_table_t *table);
 
 /**
- * @brief Insere ou atualiza um registro pela chave ObjectID.
+ * @brief Inserts or updates a record by the ObjectID key.
  *
- * Copia o nome, os identificadores e o bloco de hashes. Na primeira
- * inserção, @c version permanece a do registro. Se o ObjectID já existe,
- * os campos são substituídos e @c version vira o valor armazenado mais um.
- * @param table Tabela de destino.
- * @param meta Registro a copiar. @c filename é string não vazia.
- *             @c chunk_hashes é obrigatório quando @c chunk_count é maior que zero.
- * @return 1 em sucesso, 0 se argumento inválido, ObjectID zerado, nome vazio
- *         ou tabela cheia numa inserção nova.
- * @note Tabela cheia não escreve fora do pool e não altera o registro existente.
+ * Copies the name, the identifiers, and the hash block. On the first
+ * insertion, @c version stays as in the record. If the ObjectID already exists,
+ * the fields are replaced and @c version becomes the stored value plus one.
+ * @param table Destination table.
+ * @param meta Record to copy. @c filename is a non-empty string.
+ *             @c chunk_hashes is required when @c chunk_count is greater than zero.
+ * @return 1 on success, 0 if invalid argument, zeroed ObjectID, empty name,
+ *         or full table on a new insertion.
+ * @note A full table does not write outside the pool and does not change the existing record.
  */
 int metadata_table_put(metadata_table_t *table, const file_metadata_t *meta);
 
 /**
- * @brief Busca um registro pelo ObjectID.
- * @param table Tabela a consultar.
- * @param object_id Chave de 32 bytes.
- * @return Ponteiro para o registro interno, ou NULL se não houver.
- * @note O ponteiro vale até o próximo @c metadata_table_put, @c metadata_table_install,
- *       @c metadata_table_delete ou @c metadata_table_clear.
+ * @brief Looks up a record by ObjectID.
+ * @param table Table to query.
+ * @param object_id 32-byte key.
+ * @return Pointer to the internal record, or NULL if absent.
+ * @note The pointer is valid until the next @c metadata_table_put, @c metadata_table_install,
+ *       @c metadata_table_delete, or @c metadata_table_clear.
  */
 const file_metadata_t *metadata_table_find_id(const metadata_table_t *table,
                                               const uint8_t object_id[METADATA_OBJECT_ID_SIZE]);
 
 /**
- * @brief Devolve o índice do slot com esse ObjectID.
+ * @brief Returns the index of the slot with this ObjectID.
  *
- * A busca cai no balde do hash e percorre só a lista desse balde.
- * @param table Tabela a consultar.
- * @param object_id Chave de 32 bytes.
- * @return Índice em @c table->slots, ou -1 se a chave não estiver ou se um
- *         argumento for nulo.
- * @note O índice vale até o próximo @c metadata_table_put, @c metadata_table_install,
- *       @c metadata_table_delete ou @c metadata_table_clear.
+ * The lookup lands in the hash bucket and walks only that bucket's list.
+ * @param table Table to query.
+ * @param object_id 32-byte key.
+ * @return Index in @c table->slots, or -1 if the key is absent or if an
+ *         argument is null.
+ * @note The index is valid until the next @c metadata_table_put, @c metadata_table_install,
+ *       @c metadata_table_delete, or @c metadata_table_clear.
  */
 int metadata_table_find_slot(const metadata_table_t *table,
                              const uint8_t object_id[METADATA_OBJECT_ID_SIZE]);
 
 /**
- * @brief Busca um registro pelo nome lógico.
- * @param table Tabela a consultar.
- * @param filename Nome NUL-terminated. A comparação é exata.
- * @return Ponteiro para o primeiro registro com esse nome, ou NULL.
- * @note O ponteiro vale até o próximo @c metadata_table_put, @c metadata_table_install,
- *       @c metadata_table_delete ou @c metadata_table_clear.
+ * @brief Looks up a record by logical name.
+ * @param table Table to query.
+ * @param filename NUL-terminated name. The comparison is exact.
+ * @return Pointer to the first record with this name, or NULL.
+ * @note The pointer is valid until the next @c metadata_table_put, @c metadata_table_install,
+ *       @c metadata_table_delete, or @c metadata_table_clear.
  */
 const file_metadata_t *metadata_table_find_name(const metadata_table_t *table, const char *filename);
 
 /**
- * @brief Remove o registro com esse ObjectID.
+ * @brief Removes the record with this ObjectID.
  *
- * O slot sai da lista do balde do hash e o bloco de hashes é liberado.
- * Chave ausente não altera a tabela.
- * @param table Tabela de destino.
- * @param object_id Chave de 32 bytes.
- * @return 1 se removeu um registro, 0 se a chave não estava ou se um
- *         argumento for nulo.
+ * The slot leaves the hash bucket list and the hash block is released.
+ * An absent key does not change the table.
+ * @param table Destination table.
+ * @param object_id 32-byte key.
+ * @return 1 if a record was removed, 0 if the key was absent or if an
+ *         argument is null.
  */
 int metadata_table_delete(metadata_table_t *table, const uint8_t object_id[METADATA_OBJECT_ID_SIZE]);
 
 /**
- * @brief Copia um registro com a @c version que já veio na entrada.
+ * @brief Copies a record with the @c version that came in the input.
  *
- * Mesmos campos de @c metadata_table_put. A @c version do registro é gravada
- * como está, na inserção e na substituição. Replay da mesma entrada não soma
- * de novo.
- * @param table Tabela de destino.
- * @param meta Registro a copiar. @c filename é string não vazia.
- *             @c chunk_hashes é obrigatório quando @c chunk_count é maior que zero.
- * @return 1 em sucesso, 0 se argumento inválido, ObjectID zerado, nome vazio
- *         ou tabela cheia numa inserção nova.
- * @note Tabela cheia não escreve fora do pool e não altera o registro existente.
+ * Same fields as @c metadata_table_put. The record's @c version is stored
+ * as is, on insertion and on replacement. Replaying the same entry does not
+ * add again.
+ * @param table Destination table.
+ * @param meta Record to copy. @c filename is a non-empty string.
+ *             @c chunk_hashes is required when @c chunk_count is greater than zero.
+ * @return 1 on success, 0 if invalid argument, zeroed ObjectID, empty name,
+ *         or full table on a new insertion.
+ * @note A full table does not write outside the pool and does not change the existing record.
  */
 int metadata_table_install(metadata_table_t *table, const file_metadata_t *meta);
 

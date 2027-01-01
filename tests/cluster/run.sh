@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Executa um cenário de tests/cluster/scenarios/<nome>.sh contra o cluster do cluster.conf.
-# uso: tests/cluster/run.sh <smoke|final|carga|professor>
+# Runs a scenario from tests/cluster/scenarios/<name>.sh against the cluster in cluster.conf.
+# usage: tests/cluster/run.sh <smoke|final|load>
 #
-# Ao terminar (bem ou mal) grava tests/cluster/out/relatorio.md e derruba o cluster.
-# CLUSTER_KEEP=1 deixa tudo de pé para inspeção.
+# When it finishes (pass or fail) it writes tests/cluster/out/report.md and tears the cluster down.
+# CLUSTER_KEEP=1 leaves everything running for inspection.
 
 set -uo pipefail
 
@@ -12,7 +12,7 @@ CONF_FILE="${CLUSTER_CONF:-$RUN_DIR/cluster.conf}"
 
 SCENARIO="${1:-}"
 if [[ -z "$SCENARIO" || ! -f "$RUN_DIR/scenarios/$SCENARIO.sh" ]]; then
-    echo "uso: $0 <cenário>. Disponíveis:" >&2
+    echo "usage: $0 <scenario>. Available:" >&2
     ls "$RUN_DIR/scenarios" 2>/dev/null | sed 's/\.sh$//; s/^/  /' >&2
     exit 1
 fi
@@ -33,9 +33,9 @@ finish() {
     trap - EXIT INT TERM
     write_report
     if [[ -n "${CLUSTER_KEEP:-}" ]]; then
-        say "CLUSTER_KEEP definido: o cluster continua de pé. Encerre com: tests/cluster/cluster.sh down"
+        say "CLUSTER_KEEP set: the cluster is still running. Stop it with: tests/cluster/cluster.sh down"
     else
-        say "encerrando o cluster"
+        say "shutting down the cluster"
         bash "$RUN_DIR/cluster.sh" down >/dev/null 2>&1
     fi
     exit "$rc"
@@ -43,8 +43,8 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT TERM
 
-section "Cenário $SCENARIO — ${#HOST_LIST[@]} host(s), ${#NODE_LIST[@]} Super Peer(s), ${#CLIENT_LIST[@]} cliente(s)"
-say "logs em $LOGS"
+section "Scenario $SCENARIO — ${#HOST_LIST[@]} host(s), ${#NODE_LIST[@]} Super Peer(s), ${#CLIENT_LIST[@]} client(s)"
+say "logs in $LOGS"
 
 source "$RUN_DIR/scenarios/$SCENARIO.sh"
 

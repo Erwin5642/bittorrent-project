@@ -1,0 +1,7 @@
+# Command batch for one client: cluster.sh client batch C1 tests/cluster/batch/example.cmds
+# The client runs inside run/<name>/, so the test files are in ../files/.
+# Blank lines and lines starting with # are ignored. The session stays open at the end.
+upload ../files/document_a.pdf
+lookup document_a.pdf
+state
+download document_a.pdf downloaded.bin

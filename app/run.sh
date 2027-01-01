@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Abre o app. Cria .venv na primeira execução (precisa de rede para o pip).
+# Launches the app. Creates .venv on the first run (needs network access for pip).
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ ! -x "$DIR/.venv/bin/python" ]]; then

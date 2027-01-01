@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Controla o cluster de teste (Super Peers e clientes em várias máquinas, via ssh).
-# A topologia vem de tests/cluster/cluster.conf. `cluster.sh help` lista os comandos.
+# Controls the test cluster (Super Peers and clients on several machines, via ssh).
+# The topology comes from tests/cluster/cluster.conf. `cluster.sh help` lists the commands.
 
 set -uo pipefail
 
@@ -20,57 +20,57 @@ source "$CLUSTER_SH_DIR/lib/inspect.sh"
 
 usage() {
     cat <<'EOF'
-uso: tests/cluster/cluster.sh <comando> [args]
+usage: tests/cluster/cluster.sh <command> [args]
 
-Preparo
-  list                     mostra a topologia gerada pelo cluster.conf
-  copy-keys [--per-host]   copia a chave ssh para as máquinas (pede a senha, não grava)
-  check                    confere conf, ssh, compilador, bibliotecas, relógio e portas
-  sync                     envia o código para as máquinas
-  build                    compila (make) em cada máquina
-  fixtures                 gera e envia os arquivos de teste (run/files)
+Setup
+  list                     show the topology generated from cluster.conf
+  copy-keys [--per-host]   copy the ssh key to the machines (asks for the password, does not store it)
+  check                    check conf, ssh, compiler, libraries, clock and ports
+  sync                     send the code to the machines
+  build                    compile (make) on each machine
+  fixtures                 generate and send the test files (run/files)
   deploy                   sync + build + fixtures
 
-Execução
-  up [--clients] [--keep]  zera o estado, sobe os Super Peers (e os clientes)
-  down                     fecha clientes, encerra Super Peers e espelhos de log
-  status [--clients]       estado de cada processo
-  kill|stop|start|restart <nome>   Super Peer ou cliente (kill = SIGKILL)
-  net                      testa o alcance TCP de cada máquina a cada Super Peer
+Running
+  up [--clients] [--keep]  reset the state, start the Super Peers (and the clients)
+  down                     close clients, stop Super Peers and log mirrors
+  status [--clients]       state of each process
+  kill|stop|start|restart <name>   Super Peer or client (kill = SIGKILL)
+  net                      test TCP reachability from each machine to each Super Peer
 
-Clientes (ficam abertos até serem fechados)
-  client start [nomes...]  sobe clientes (padrão: todos)
-  client do <nome> <comando...>    envia, espera o [done] e mostra a saída
-  client send <nome> <comando...>  envia sem esperar; imprime o número do comando
-  client wait <nome> <N> [seg]     espera o comando N e devolve o rc dele
-  client batch <nome> <arquivo>    manda um arquivo de comandos
-  client attach <nome>     digita direto na sessão do cliente
-  client stop [nomes...]   envia quit
-  client status            lista os clientes
+Clients (stay open until closed)
+  client start [names...]  start clients (default: all)
+  client do <name> <command...>    send, wait for [done] and show the output
+  client send <name> <command...>  send without waiting; prints the command number
+  client wait <name> <N> [sec]     wait for command N and return its rc
+  client batch <name> <file>       send a file of commands
+  client attach <name>     type directly into the client session
+  client stop [names...]   send quit
+  client status            list the clients
 
-Inspeção dos Super Peers (nomes opcionais; padrão: todos)
-  overview [SP...]         uma linha por SP: processo, NodeID, sucessor, coordenador, LogIndex, membros
-  members [SP...]          tabela de membership: o que cada SP diz de cada membro (ALIVE/SUSPECT/FAILED)
-  chord [SP...] [--fingers]  anel por NodeID, sucessor real x esperado e finger table
-  coordinator [SP...]      quem cada SP reconhece como coordenador (Bully) e se concordam
-  state [SP...] [--files]  ao vivo (GET_STATE): LogIndex, objetos, cache LFU; --files lista arquivo x versão
-  metadata [filtro]        arquivo, tamanho, ObjectID e chunks registrados nos logs dos SPs
-  lookup <nome|oid> [SP]   caminho Chord até o dono do objeto, com os nomes dos SPs
-  events <SP> [cat] [N]    últimos N eventos (cat: membership election chord 2pc ist lfu log metadata all | regex)
+Super Peer inspection (names optional; default: all)
+  overview [SP...]         one line per SP: process, NodeID, successor, coordinator, LogIndex, members
+  members [SP...]          membership table: what each SP says about each member (ALIVE/SUSPECT/FAILED)
+  chord [SP...] [--fingers]  ring by NodeID, actual vs. expected successor and finger table
+  coordinator [SP...]      who each SP recognizes as coordinator (Bully) and whether they agree
+  state [SP...] [--files]  live (GET_STATE): LogIndex, objects, LFU cache; --files lists file x version
+  metadata [filter]        file, size, ObjectID and chunks recorded in the SP logs
+  lookup <name|oid> [SP]   Chord path to the object's owner, with SP names
+  events <SP> [cat] [N]    last N events (cat: membership election chord 2pc ist lfu log metadata all | regex)
 
-Observação
-  console                  laço interativo (C1 upload x | @SP2 kill | status)
-  logs <nome>              acompanha o log espelhado de um processo
-  watch [--console]        painéis em tmux
-  run <cenário>            executa scenarios/<cenário>.sh (smoke, final, carga)
-  exec <host> <cmd...>     roda um comando na máquina
-  clean [--data]           apaga logs locais (com --data, também o estado remoto)
+Observation
+  console                  interactive loop (C1 upload x | @SP2 kill | status)
+  logs <name>              follow a process's mirrored log
+  watch [--console]        tmux panes
+  run <scenario>           run scenarios/<scenario>.sh (smoke, final, load)
+  exec <host> <cmd...>     run a command on the machine
+  clean [--data]           delete local logs (with --data, also the remote state)
 
-Variáveis: CLUSTER_CONF (padrão tests/cluster/cluster.conf), SSHPASS (senha para copy-keys).
+Variables: CLUSTER_CONF (default tests/cluster/cluster.conf), SSHPASS (password for copy-keys).
 EOF
 }
 
-die_cli() { echo "erro: $*" >&2; exit 1; }
+die_cli() { echo "error: $*" >&2; exit 1; }
 
 load_conf() {
     conf_load "$CONF_FILE" || exit 1
@@ -81,51 +81,51 @@ cmd_list() {
     local h name n
     echo "Hosts (${#HOST_LIST[@]}):"
     for h in "${HOST_LIST[@]}"; do
-        printf '  %-6s %-28s ip=%-15s dir=%s  SPs=%s clientes=%s\n' "$h" "${HOST_TARGET[$h]}" "${HOST_IP[$h]}" \
+        printf '  %-6s %-28s ip=%-15s dir=%s  SPs=%s clients=%s\n' "$h" "${HOST_TARGET[$h]}" "${HOST_IP[$h]}" \
             "${HOST_DIR[$h]}" "$(nodes_on_host "$h" | wc -l)" "$(clients_on_host "$h" | wc -l)"
     done
     echo "Super Peers (${#NODE_LIST[@]}):"
     for name in "${NODE_LIST[@]}"; do
-        printf '  %-6s %-6s %-21s prioridade %s\n' "$name" "${NODE_HOST[$name]}" "$(node_endpoint "$name")" "${NODE_PRIO[$name]}"
+        printf '  %-6s %-6s %-21s priority %s\n' "$name" "${NODE_HOST[$name]}" "$(node_endpoint "$name")" "${NODE_PRIO[$name]}"
     done
-    echo "Clientes (${#CLIENT_LIST[@]}): ${CLIENT_LIST[0]:-}..${CLIENT_LIST[-1]:-} (use 'client status' para o detalhe)"
-    echo "Coordenador esperado (maior prioridade): $(node_highest)"
+    echo "Clients (${#CLIENT_LIST[@]}): ${CLIENT_LIST[0]:-}..${CLIENT_LIST[-1]:-} (use 'client status' for details)"
+    echo "Expected coordinator (highest priority): $(node_highest)"
 }
 
 cmd_check() {
     local rc=0
-    echo "cluster.conf: ${#HOST_LIST[@]} host(s), ${#NODE_LIST[@]} Super Peer(s), ${#CLIENT_LIST[@]} cliente(s) — ok"
+    echo "cluster.conf: ${#HOST_LIST[@]} host(s), ${#NODE_LIST[@]} Super Peer(s), ${#CLIENT_LIST[@]} client(s) — ok"
     _check_host() {
         local h="$1" out ports p t0 t1 skew
         t0="$(date +%s.%N)"
-        out="$(rexec_t 20 "$h" 'echo ok; command -v gcc >/dev/null && echo gcc=ok || echo gcc=FALTA;
-            command -v make >/dev/null && echo make=ok || echo make=FALTA;
-            command -v stdbuf >/dev/null && echo stdbuf=ok || echo stdbuf=FALTA;
-            command -v setsid >/dev/null && echo setsid=ok || echo setsid=FALTA;
+        out="$(rexec_t 20 "$h" 'echo ok; command -v gcc >/dev/null && echo gcc=ok || echo gcc=MISSING;
+            command -v make >/dev/null && echo make=ok || echo make=MISSING;
+            command -v stdbuf >/dev/null && echo stdbuf=ok || echo stdbuf=MISSING;
+            command -v setsid >/dev/null && echo setsid=ok || echo setsid=MISSING;
             l="$( (ldconfig -p 2>/dev/null || /sbin/ldconfig -p 2>/dev/null) | cat)";
-            for lib in libcrypto liblz4 libz.so; do grep -q "$lib" <<<"$l" && echo "$lib=ok" || echo "$lib=FALTA"; done;
+            for lib in libcrypto liblz4 libz.so; do grep -q "$lib" <<<"$l" && echo "$lib=ok" || echo "$lib=MISSING"; done;
             echo "now=$(date +%s.%N)"; echo "cpus=$(nproc)"; ss -ltn 2>/dev/null | awk "NR>1{print \$4}" | sed "s/.*://" | tr "\n" " " | sed "s/^/listen=/"; echo' 2>&1)" || {
-            echo "ssh falhou em ${HOST_TARGET[$h]}: ${out:-sem resposta}. Rode: tests/cluster/cluster.sh copy-keys"
+            echo "ssh failed on ${HOST_TARGET[$h]}: ${out:-no response}. Run: tests/cluster/cluster.sh copy-keys"
             return 1
         }
         t1="$(date +%s.%N)"
         local bad=0 line now listen
         while IFS= read -r line; do
             case "$line" in
-            *=FALTA) echo "falta: ${line%=FALTA}"; bad=1 ;;
+            *=MISSING) echo "missing: ${line%=MISSING}"; bad=1 ;;
             now=*) now="${line#now=}" ;;
             listen=*) listen="${line#listen=}" ;;
             esac
         done <<<"$out"
         if [[ -n "${now:-}" ]]; then
             skew="$(awk -v a="$t0" -v b="$t1" -v r="$now" 'BEGIN { m = (a + b) / 2; d = r - m; if (d < 0) d = -d; printf "%.1f", d }')"
-            echo "relógio: diferença de ~${skew}s em relação a esta máquina"
-            awk -v d="$skew" 'BEGIN { exit !(d > 2) }' && echo "AVISO: relógio com mais de 2 s de diferença (o header das mensagens usa o relógio de cada nó)"
+            echo "clock: ~${skew}s difference from this machine"
+            awk -v d="$skew" 'BEGIN { exit !(d > 2) }' && echo "WARNING: clock differs by more than 2 s (the message header uses each node's clock)"
         fi
         for p in $(nodes_on_host "$h" | while read -r n; do echo "${NODE_PORT[$n]}"; done); do
-            [[ " ${listen:-} " == *" $p "* ]] && { echo "porta $p já está em uso"; bad=1; }
+            [[ " ${listen:-} " == *" $p "* ]] && { echo "port $p is already in use"; bad=1; }
         done
-        [[ $bad -eq 0 ]] && echo "ok (ssh, ferramentas, bibliotecas, portas livres)"
+        [[ $bad -eq 0 ]] && echo "ok (ssh, tools, libraries, free ports)"
         return "$bad"
     }
     par_hosts _check_host || rc=1
@@ -133,7 +133,7 @@ cmd_check() {
 }
 
 cmd_sync() {
-    _sync() { sync_code "$1" && echo "código enviado"; }
+    _sync() { sync_code "$1" && echo "code sent"; }
     rm -f "$STATE"/abs.*
     par_hosts _sync
 }
@@ -142,14 +142,14 @@ cmd_build() {
     _build() {
         local h="$1" abs
         abs="$(host_abs "$h")" || return 1
-        rexec_t 900 "$h" "cd '$abs' && make -j\$(nproc) all 2>&1 | tail -n 5; test -x bin/node -a -x bin/client" && echo "compilado"
+        rexec_t 900 "$h" "cd '$abs' && make -j\$(nproc) all 2>&1 | tail -n 5; test -x bin/node -a -x bin/client" && echo "built"
     }
     par_hosts _build
 }
 
 cmd_fixtures() {
     make_fixtures
-    _fx() { push_fixtures "$1" && echo "arquivos de teste enviados"; }
+    _fx() { push_fixtures "$1" && echo "test files sent"; }
     par_hosts _fx
 }
 
@@ -159,7 +159,7 @@ cmd_net() {
         local h="$1" name list out
         list="$(for name in "${NODE_LIST[@]}"; do printf '%s %s %s\n' "$(node_ip "$name")" "${NODE_PORT[$name]}" "$name"; done)"
         out="$(rexec_t 90 "$h" "while read -r ip port name; do
-timeout 3 bash -c \"exec 3<>/dev/tcp/\$ip/\$port\" 2>/dev/null || echo \"sem alcance: \$name \$ip:\$port\"
+timeout 3 bash -c \"exec 3<>/dev/tcp/\$ip/\$port\" 2>/dev/null || echo \"unreachable: \$name \$ip:\$port\"
 done <<'LIST'
 $list
 LIST" 2>&1)"
@@ -167,7 +167,7 @@ LIST" 2>&1)"
             printf '%s\n' "$out"
             return 1
         fi
-        echo "alcança os ${#NODE_LIST[@]} Super Peers"
+        echo "reaches all ${#NODE_LIST[@]} Super Peers"
     }
     par_hosts _net || rc=1
     return "$rc"
@@ -179,28 +179,28 @@ cmd_up() {
         case "$a" in
         --clients) with_clients=1 ;;
         --keep) keep=1 ;;
-        *) die_cli "opção desconhecida: $a" ;;
+        *) die_cli "unknown option: $a" ;;
         esac
     done
     for h in "${HOST_LIST[@]}"; do
         rexec_t 20 "$h" "test -x \"$(host_dir_expr "$h")/bin/node\" -a -x \"$(host_dir_expr "$h")/bin/client\"" ||
-            die_cli "bin/node ou bin/client faltando em $h. Rode: cluster.sh deploy"
+            die_cli "bin/node or bin/client missing on $h. Run: cluster.sh deploy"
     done
     if ((!keep)); then
-        say "zerando o estado anterior"
+        say "resetting the previous state"
         cluster_reset
     fi
-    _prep() { prepare_host "$1" && echo "roster e configs enviados"; }
+    _prep() { prepare_host "$1" && echo "roster and configs sent"; }
     par_hosts _prep || exit 1
     nodes_up || exit 1
-    cmd_net || echo "AVISO: alguma máquina não alcança algum Super Peer (firewall?)"
+    cmd_net || echo "WARNING: some machine cannot reach some Super Peer (firewall?)"
     ((with_clients)) && clients_start
     return 0
 }
 
 cmd_down() {
     local h name
-    say "fechando clientes"
+    say "closing clients"
     for h in "${HOST_LIST[@]}"; do
         local -a names=()
         mapfile -t names < <(clients_on_host "$h")
@@ -215,7 +215,7 @@ cmd_down() {
     done
     for h in "${HOST_LIST[@]}"; do mirror_stop "$h"; done
     ssh_close_all
-    say "tudo encerrado"
+    say "everything stopped"
 }
 
 cmd_status() {
@@ -234,10 +234,10 @@ cmd_status() {
             alive=$((alive + n))
         done
         echo
-        echo "clientes: $alive/$total abertos"
+        echo "clients: $alive/$total open"
     fi
     for h in "${HOST_LIST[@]}"; do
-        mirror_alive "$h" || echo "espelho de log de $h: parado"
+        mirror_alive "$h" || echo "log mirror of $h: stopped"
     done
     return 0
 }
@@ -260,7 +260,7 @@ proc_op() {
         restart) client_stop "$name"; clients_start "$name" ;;
         esac
     else
-        die_cli "processo desconhecido: $name"
+        die_cli "unknown process: $name"
     fi
 }
 
@@ -272,7 +272,7 @@ cmd_client() {
     stop) clients_stop "$@" ;;
     status) clients_status ;;
     do)
-        [[ $# -ge 2 ]] || die_cli "uso: client do <nome> <comando...>"
+        [[ $# -ge 2 ]] || die_cli "usage: client do <name> <command...>"
         local name="$1" rc
         shift
         n="$(client_send "$name" "$@")" || exit 1
@@ -283,32 +283,32 @@ cmd_client() {
         exit "$rc"
         ;;
     send)
-        [[ $# -ge 2 ]] || die_cli "uso: client send <nome> <comando...>"
+        [[ $# -ge 2 ]] || die_cli "usage: client send <name> <command...>"
         client_send "$@"
         ;;
     wait)
-        [[ $# -ge 2 ]] || die_cli "uso: client wait <nome> <N> [segundos]"
+        [[ $# -ge 2 ]] || die_cli "usage: client wait <name> <N> [seconds]"
         client_wait "$@"
         ;;
     batch)
-        [[ $# -eq 2 ]] || die_cli "uso: client batch <nome> <arquivo>"
+        [[ $# -eq 2 ]] || die_cli "usage: client batch <name> <file>"
         client_batch "$@"
         ;;
     attach)
-        [[ $# -eq 1 ]] || die_cli "uso: client attach <nome>"
+        [[ $# -eq 1 ]] || die_cli "usage: client attach <name>"
         client_attach "$1"
         ;;
-    *) die_cli "client: subcomando desconhecido: ${sub:-vazio}" ;;
+    *) die_cli "client: unknown subcommand: ${sub:-empty}" ;;
     esac
 }
 
-# Laço interativo. "C1 upload x", "C1,C2 lookup x", "@SP2 kill" e qualquer comando do cluster.sh.
+# Interactive loop. "C1 upload x", "C1,C2 lookup x", "@SP2 kill" and any cluster.sh command.
 cmd_console() {
     local line first rest name n rc
     local -a targets
     local histfile="$STATE/console.history"
     history -r "$histfile" 2>/dev/null || true
-    echo "console do cluster. 'help' lista comandos; Ctrl-D sai (não derruba o cluster)."
+    echo "cluster console. 'help' lists commands; Ctrl-D exits (does not bring the cluster down)."
     while IFS= read -er -p "cluster> " line; do
         [[ -n "${line// /}" ]] || continue
         history -s "$line"
@@ -326,7 +326,7 @@ cmd_console() {
         *)
             IFS=',' read -ra targets <<<"$first"
             if [[ -n "${CLIENT_HOST[${targets[0]}]:-}" && -n "$rest" ]]; then
-                # </dev/null: o ssh dos comandos internos não pode comer a entrada do console
+                # </dev/null: the ssh of the internal commands must not eat the console input
                 local -A sent=()
                 for name in "${targets[@]}"; do
                     sent[$name]="$(client_send "$name" "$rest" </dev/null)" || continue
@@ -340,7 +340,7 @@ cmd_console() {
                 done
             else
                 if [[ "$first $rest" == "client attach"* ]]; then
-                    echo "client attach precisa do terminal inteiro: rode fora do console"
+                    echo "client attach needs the whole terminal: run it outside the console"
                 else
                     # shellcheck disable=SC2086
                     ( dispatch $line ) </dev/null 2>&1 || true
@@ -352,7 +352,7 @@ cmd_console() {
 }
 
 cmd_logs() {
-    [[ $# -eq 1 ]] || die_cli "uso: logs <nome>"
+    [[ $# -eq 1 ]] || die_cli "usage: logs <name>"
     exec tail -n +1 -F "$(node_log "$1")"
 }
 
@@ -365,9 +365,9 @@ cmd_clean() {
             rrun "$h" wipe "${all[@]}" 2>/dev/null || true
         done
     fi
-    rm -rf "$LOGS"/* "$OUT/state" "$OUT/stage" "$OUT/relatorio.md" 2>/dev/null
+    rm -rf "$LOGS"/* "$OUT/state" "$OUT/stage" "$OUT/report.md" 2>/dev/null
     mkdir -p "$STATE" "$SYNC_DIR"
-    say "limpo"
+    say "cleaned"
 }
 
 dispatch() {
@@ -395,7 +395,7 @@ dispatch() {
     lookup) cmd_lookup "$@" ;;
     events) cmd_events "$@" ;;
     kill | stop | start | restart)
-        [[ $# -ge 1 ]] || die_cli "uso: $cmd <nome>..."
+        [[ $# -ge 1 ]] || die_cli "usage: $cmd <name>..."
         local n
         for n in "$@"; do proc_op "$cmd" "$n"; done
         ;;
@@ -405,10 +405,10 @@ dispatch() {
     watch) exec bash "$CLUSTER_SH_DIR/watch.sh" "$@" ;;
     run) exec bash "$CLUSTER_SH_DIR/run.sh" "$@" ;;
     exec)
-        [[ $# -ge 2 ]] || die_cli "uso: exec <host> <comando...>"
+        [[ $# -ge 2 ]] || die_cli "usage: exec <host> <command...>"
         local h="$1"
         shift
-        [[ -n "${HOST_TARGET[$h]:-}" ]] || die_cli "host desconhecido: $h"
+        [[ -n "${HOST_TARGET[$h]:-}" ]] || die_cli "unknown host: $h"
         rexec_t 120 "$h" "$*"
         ;;
     clean) cmd_clean "$@" ;;

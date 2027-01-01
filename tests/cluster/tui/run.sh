@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Abre a TUI. Cria .venv na primeira execução (precisa de rede para o pip).
+# Opens the TUI. Creates .venv on first run (needs network access for pip).
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ ! -x "$DIR/.venv/bin/python" ]]; then

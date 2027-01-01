@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Lê tests/cluster/cluster.conf e gera os .conf que o código já entende:
-# o roster dos Super Peers e um .conf de peer para cada cliente.
+# Reads tests/cluster/cluster.conf and generates the .conf files the code already understands:
+# the Super Peer roster and a peer .conf for each client.
 #
-# Formato (uma diretiva por linha, '#' começa comentário):
-#   set <chave> <valor...>
-#   host <apelido> <alvo-ssh|local> [ip=IP] [dir=DIR] [sps=N] [clients=N] [sp_ports=P1,P2,..]
-#   node <nome> superpeer <host> <porta> [prioridade]      (Super Peer avulso)
-#   client <nome> <host> [super-peer-de-entrada] [port=P]   (cliente avulso)
+# Format (one directive per line, '#' starts a comment):
+#   set <key> <value...>
+#   host <alias> <ssh-target|local> [ip=IP] [dir=DIR] [sps=N] [clients=N] [sp_ports=P1,P2,..]
+#   node <name> superpeer <host> <port> [priority]          (standalone Super Peer)
+#   client <name> <host> [entry-super-peer] [port=P]        (standalone client)
 #
-# Cada host gera sozinho `sps` Super Peers (padrão: set sp_per_host) e `clients`
-# clientes (padrão: set clients_per_host). Os nomes são globais: SP1..SPn e C1..Cm.
+# Each host generates its own `sps` Super Peers (default: set sp_per_host) and `clients`
+# clients (default: set clients_per_host). Names are global: SP1..SPn and C1..Cm.
 
 declare -gA CL_SET=(
     [ssh_opts]="-o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5"
@@ -28,14 +28,14 @@ declare -gA NODE_HOST NODE_PORT NODE_PRIO
 CLIENT_LIST=()
 declare -gA CLIENT_HOST CLIENT_PORT CLIENT_SP
 
-# Limite do parser de roster (CONFIG_ROSTER_MAX em include/common/config.h).
+# Roster parser limit (CONFIG_ROSTER_MAX em include/common/config.h).
 ROSTER_MAX=64
 
 conf_err() { printf 'cluster.conf: %s\n' "$*" >&2; }
 
 is_ipv4() { [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; }
 
-# IP de um alvo ssh: o trecho depois do '@', resolvendo nome quando preciso.
+# IP of an ssh target: the part after '@', resolving the name when needed.
 target_ip() {
     local target="$1" h
     h="${target##*@}"
@@ -51,7 +51,7 @@ conf_load() {
     local -a tok
     local lineno=0 opt
 
-    [[ -f "$file" ]] || { conf_err "arquivo não encontrado: $file (copie cluster.conf.example)"; return 1; }
+    [[ -f "$file" ]] || { conf_err "file not found: $file (copy cluster.conf.example)"; return 1; }
 
     while IFS= read -r line || [[ -n "$line" ]]; do
         lineno=$((lineno + 1))
@@ -60,14 +60,14 @@ conf_load() {
         [[ ${#tok[@]} -eq 0 ]] && continue
         case "${tok[0]}" in
         set)
-            [[ ${#tok[@]} -ge 3 ]] || { conf_err "linha $lineno: set <chave> <valor>"; return 1; }
+            [[ ${#tok[@]} -ge 3 ]] || { conf_err "line $lineno: set <key> <value>"; return 1; }
             key="${tok[1]}"
             CL_SET[$key]="${tok[*]:2}"
             ;;
         host)
-            [[ ${#tok[@]} -ge 3 ]] || { conf_err "linha $lineno: host <apelido> <alvo-ssh|local>"; return 1; }
+            [[ ${#tok[@]} -ge 3 ]] || { conf_err "line $lineno: host <alias> <ssh-target|local>"; return 1; }
             local alias="${tok[1]}"
-            [[ -z "${HOST_TARGET[$alias]:-}" ]] || { conf_err "linha $lineno: host repetido: $alias"; return 1; }
+            [[ -z "${HOST_TARGET[$alias]:-}" ]] || { conf_err "line $lineno: duplicate host: $alias"; return 1; }
             HOST_LIST+=("$alias")
             HOST_TARGET[$alias]="${tok[2]}"
             HOST_IP[$alias]=""
@@ -82,20 +82,20 @@ conf_load() {
                 sps=*) HOST_SPS[$alias]="${opt#sps=}" ;;
                 clients=*) HOST_CLIENTS[$alias]="${opt#clients=}" ;;
                 sp_ports=*) HOST_SPPORTS[$alias]="${opt#sp_ports=}" ;;
-                *) conf_err "linha $lineno: opção desconhecida em host: $opt"; return 1 ;;
+                *) conf_err "line $lineno: unknown host option: $opt"; return 1 ;;
                 esac
             done
             ;;
         node)
             [[ ${#tok[@]} -ge 5 && "${tok[2]}" == superpeer ]] ||
-                { conf_err "linha $lineno: node <nome> superpeer <host> <porta> [prioridade]"; return 1; }
+                { conf_err "line $lineno: node <name> superpeer <host> <port> [priority]"; return 1; }
             NODE_LIST+=("${tok[1]}")
             NODE_HOST[${tok[1]}]="${tok[3]}"
             NODE_PORT[${tok[1]}]="${tok[4]}"
             NODE_PRIO[${tok[1]}]="${tok[5]:-}"
             ;;
         client)
-            [[ ${#tok[@]} -ge 3 ]] || { conf_err "linha $lineno: client <nome> <host> [super-peer] [port=P]"; return 1; }
+            [[ ${#tok[@]} -ge 3 ]] || { conf_err "line $lineno: client <name> <host> [super-peer] [port=P]"; return 1; }
             CLIENT_LIST+=("${tok[1]}")
             CLIENT_HOST[${tok[1]}]="${tok[2]}"
             CLIENT_SP[${tok[1]}]=""
@@ -108,17 +108,17 @@ conf_load() {
             done
             ;;
         *)
-            conf_err "linha $lineno: diretiva desconhecida: ${tok[0]}"
+            conf_err "line $lineno: unknown directive: ${tok[0]}"
             return 1
             ;;
         esac
     done <"$file"
 
-    [[ ${#HOST_LIST[@]} -gt 0 ]] || { conf_err "nenhum host definido"; return 1; }
+    [[ ${#HOST_LIST[@]} -gt 0 ]] || { conf_err "no host defined"; return 1; }
     conf_expand
 }
 
-# Completa IP e diretório de cada host e cria os Super Peers e clientes automáticos.
+# Fills in each host's IP and directory and creates the automatic Super Peers and clients.
 conf_expand() {
     local h n k=0 j=0 i ports p name target
     local -a explicit_nodes=("${NODE_LIST[@]}")
@@ -138,11 +138,11 @@ conf_expand() {
             fi
         fi
         [[ -n "${HOST_IP[$h]}" ]] ||
-            { conf_err "host $h: não consegui descobrir o IP de '$target' (use ip=)"; return 1; }
+            { conf_err "host $h: could not determine the IP of '$target' (use ip=)"; return 1; }
         [[ -n "${HOST_DIR[$h]}" ]] || HOST_DIR[$h]="${CL_SET[remote_dir]}"
     done
 
-    # Super Peers avulsos primeiro, na ordem do arquivo.
+    # Standalone Super Peers first, in file order.
     for name in "${explicit_nodes[@]}"; do
         NODE_LIST+=("$name")
         sp_of_host[${NODE_HOST[$name]}]+="$name "
@@ -171,14 +171,14 @@ conf_expand() {
         done
     done
 
-    # Prioridade sequencial (maior vence o Bully) onde não foi dada.
+    # Sequential priority (highest wins the Bully election) where none was given.
     k=0
     for name in "${NODE_LIST[@]}"; do
         k=$((k + 1))
         [[ -n "${NODE_PRIO[$name]}" ]] || NODE_PRIO[$name]=$k
     done
 
-    # Clientes avulsos, depois os automáticos.
+    # Standalone clients, then the automatic ones.
     for name in "${explicit_clients[@]}"; do
         CLIENT_LIST+=("$name")
     done
@@ -200,7 +200,7 @@ conf_expand() {
         done
     done
 
-    # Porta e Super Peer de entrada que faltam nos clientes avulsos.
+    # Port and entry Super Peer missing from standalone clients.
     j=0
     for name in "${CLIENT_LIST[@]}"; do
         j=$((j + 1))
@@ -214,40 +214,40 @@ conf_validate() {
     local -A seen_name=() seen_port=()
 
     if [[ ${#NODE_LIST[@]} -eq 0 ]]; then
-        conf_err "nenhum Super Peer definido"
+        conf_err "no Super Peer defined"
         return 1
     fi
     if ((${#NODE_LIST[@]} > ROSTER_MAX)); then
-        conf_err "${#NODE_LIST[@]} Super Peers; o parser de roster aceita no máximo $ROSTER_MAX"
+        conf_err "${#NODE_LIST[@]} Super Peers; the roster parser accepts at most $ROSTER_MAX"
         rc=1
     fi
     for name in "${NODE_LIST[@]}"; do
         h="${NODE_HOST[$name]}"
         port="${NODE_PORT[$name]}"
-        [[ -n "${HOST_TARGET[$h]:-}" ]] || { conf_err "$name: host desconhecido: $h"; rc=1; }
+        [[ -n "${HOST_TARGET[$h]:-}" ]] || { conf_err "$name: unknown host: $h"; rc=1; }
         [[ "$port" =~ ^[0-9]+$ ]] && ((port >= 1 && port <= 65535)) ||
-            { conf_err "$name: porta inválida: $port"; rc=1; }
-        [[ -z "${seen_name[$name]:-}" ]] || { conf_err "nome repetido: $name"; rc=1; }
+            { conf_err "$name: invalid port: $port"; rc=1; }
+        [[ -z "${seen_name[$name]:-}" ]] || { conf_err "duplicate name: $name"; rc=1; }
         seen_name[$name]=1
-        # node_roster_load escolhe a linha do roster só pela porta (src/common/config.c).
+        # node_roster_load picks the roster line by port only (src/common/config.c).
         if [[ -n "${seen_port[$port]:-}" ]]; then
-            conf_err "porta $port repetida (${seen_port[$port]} e $name): o roster identifica o nó pela porta"
+            conf_err "port $port duplicated (${seen_port[$port]} and $name): the roster identifies the node by port"
             rc=1
         fi
         seen_port[$port]="$name"
     done
     for name in "${CLIENT_LIST[@]}"; do
         h="${CLIENT_HOST[$name]}"
-        [[ -n "${HOST_TARGET[$h]:-}" ]] || { conf_err "cliente $name: host desconhecido: $h"; rc=1; }
-        [[ -z "${seen_name[$name]:-}" ]] || { conf_err "nome repetido: $name"; rc=1; }
+        [[ -n "${HOST_TARGET[$h]:-}" ]] || { conf_err "client $name: unknown host: $h"; rc=1; }
+        [[ -z "${seen_name[$name]:-}" ]] || { conf_err "duplicate name: $name"; rc=1; }
         seen_name[$name]=1
         [[ -n "${NODE_HOST[${CLIENT_SP[$name]}]:-}" ]] ||
-            { conf_err "cliente $name: Super Peer de entrada desconhecido: ${CLIENT_SP[$name]}"; rc=1; }
+            { conf_err "client $name: unknown entry Super Peer: ${CLIENT_SP[$name]}"; rc=1; }
     done
     return "$rc"
 }
 
-# ip:porta de um Super Peer.
+# ip:port of a Super Peer.
 node_endpoint() {
     local name="$1"
     printf '%s:%s' "${HOST_IP[${NODE_HOST[$name]}]}" "${NODE_PORT[$name]}"
@@ -255,7 +255,7 @@ node_endpoint() {
 
 node_ip() { printf '%s' "${HOST_IP[${NODE_HOST[$1]}]}"; }
 
-# Nome do Super Peer que tem esse ip:porta (vazio se nenhum).
+# Name of the Super Peer with that ip:port (empty if none).
 node_by_endpoint() {
     local ep="$1" name
     for name in "${NODE_LIST[@]}"; do
@@ -264,7 +264,7 @@ node_by_endpoint() {
     return 1
 }
 
-# Nó de maior prioridade: é quem vence o Bully quando todos estão vivos.
+# Highest-priority node: the one that wins the Bully election when all are alive.
 node_highest() {
     local name best="" bestp=-1
     for name in "${NODE_LIST[@]}"; do
@@ -276,7 +276,7 @@ node_highest() {
     printf '%s' "$best"
 }
 
-# Nome lógico do host de um nó ou cliente.
+# Logical host name of a node or client.
 proc_host() {
     local name="$1"
     if [[ -n "${NODE_HOST[$name]:-}" ]]; then
@@ -310,12 +310,12 @@ nodes_on_host() {
     done
 }
 
-# Escreve o roster no formato de node_roster_load: nome,tipo,ip,porta,id,prioridade.
+# Writes the roster in node_roster_load format: name,type,ip,port,id,priority.
 conf_write_roster() {
     local out="$1" name k=0
 
     {
-        echo "# Gerado por tests/cluster/cluster.sh a partir do cluster.conf. Não edite."
+        echo "# Generated by tests/cluster/cluster.sh from cluster.conf. Do not edit."
         for name in "${NODE_LIST[@]}"; do
             k=$((k + 1))
             printf '%s,superpeer,%s,%s,%08x,%s\n' "$name" "$(node_ip "$name")" "${NODE_PORT[$name]}" \
@@ -324,8 +324,8 @@ conf_write_roster() {
     } >"$out"
 }
 
-# .conf de type=peer: o Super Peer de entrada vem primeiro no bootstrap, seguido de
-# outros (até CONFIG_BOOTSTRAP_MAX = 8) para o cliente continuar se o primeiro cair.
+# type=peer .conf: the entry Super Peer comes first in the bootstrap list, followed by
+# others (up to CONFIG_BOOTSTRAP_MAX = 8) so the client keeps working if the first one goes down.
 conf_write_client_conf() {
     local client="$1" out="$2" entry boot name n=1
 
@@ -338,7 +338,7 @@ conf_write_client_conf() {
         n=$((n + 1))
     done
     {
-        echo "# Gerado por tests/cluster/cluster.sh. Não edite."
+        echo "# Generated by tests/cluster/cluster.sh. Do not edit."
         echo "ip=${HOST_IP[${CLIENT_HOST[$client]}]}"
         echo "port=${CLIENT_PORT[$client]}"
         echo "type=peer"

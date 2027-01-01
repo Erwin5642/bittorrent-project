@@ -203,7 +203,7 @@ int node_config_load(const char *path, node_config_t *out) {
   return seen_ip && seen_port && seen_type;
 }
 
-/* Valida a coluna `prioridade`; com @p out != NULL devolve o valor. */
+/* Validates the `priority` column; returns the value when @p out != NULL. */
 static int parse_priority(const char *s, uint32_t *out) {
   char *end;
   unsigned long value;
@@ -236,7 +236,7 @@ static int parse_roster_id(const char *s) {
   return 1;
 }
 
-/* Separa exatamente 6 campos. Campo a mais ou a menos falha. */
+/* Splits exactly 6 fields. Too many or too few fields fail. */
 static int split_roster_fields(char *line, char *fields[6]) {
   int n;
   char *cursor;

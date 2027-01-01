@@ -7,35 +7,37 @@
 
 /**
  * @file download.h
- * @brief Pipeline de download do CP2: remonta e verifica um arquivo do storage.
+ * @brief CP2 download pipeline: reassembles and verifies a file from storage.
  *
- * Resolve `nome → metadado` pelo índice local (o mesmo papel do `LOOKUP`, já
- * que upload e download rodam na mesma máquina), lê os chunks do storage,
- * descomprime (LZ4), valida o SHA-256 de cada chunk e do arquivo remontado
- * contra o `ObjectID`, e grava a saída idêntica ao original.
+ * Resolves `name → metadata` through the local index (the same role as
+ * `LOOKUP`, since upload and download run on the same machine), reads the
+ * chunks from storage, decompresses (LZ4), validates the SHA-256 of each chunk
+ * and of the reassembled file against the `ObjectID`, and writes output
+ * identical to the original.
  */
 
 /**
- * @brief Baixa (remonta) um arquivo publicado, verificando integridade.
- * @param name Nome lógico do arquivo (como no upload).
- * @param output Caminho do arquivo de saída a gravar.
- * @param storage_root Diretório raiz do storage local.
- * @return 1 em sucesso, 0 se o metadado/chunk faltar, a verificação SHA-256
- *         falhar ou houver erro de I/O.
+ * @brief Downloads (reassembles) a published file, verifying integrity.
+ * @param name Logical name of the file (as in the upload).
+ * @param output Path of the output file to write.
+ * @param storage_root Root directory of the local storage.
+ * @return 1 on success, 0 if metadata/chunk is missing, SHA-256 verification
+ *         fails, or an I/O error occurs.
  */
 int download_file(const char *name, const char *output, const char *storage_root);
 
 /**
- * @brief Baixa um arquivo do Super Peer: LOOKUP e DOWNLOAD_REQ em paralelo.
+ * @brief Downloads a file from the Super Peer: LOOKUP and DOWNLOAD_REQ in parallel.
  *
- * O nome vira um LOOKUP. Cada chunk pede um DOWNLOAD_REP, descomprime, confere
- * o SHA-256 contra o metadado e o SHA-256 do arquivo remontado contra o ObjectID.
- * @param host IPv4 do Super Peer.
- * @param port Porta TCP do Super Peer.
- * @param self NodeID de quem pede (vira @c src_node).
- * @param name Nome lógico do arquivo.
- * @param output Caminho do arquivo de saída.
- * @return 1 em sucesso, 0 se o LOOKUP falhar, um chunk faltar ou o SHA-256 não bater.
+ * The name becomes a LOOKUP. Each chunk requests a DOWNLOAD_REP, is decompressed,
+ * and has its SHA-256 checked against the metadata; the SHA-256 of the
+ * reassembled file is checked against the ObjectID.
+ * @param host IPv4 of the Super Peer.
+ * @param port TCP port of the Super Peer.
+ * @param self NodeID of the requester (becomes @c src_node).
+ * @param name Logical name of the file.
+ * @param output Path of the output file.
+ * @return 1 on success, 0 if the LOOKUP fails, a chunk is missing, or the SHA-256 does not match.
  */
 int download_from_superpeer(const char *host, uint16_t port, const node_id_t *self,
                             const char *name, const char *output);

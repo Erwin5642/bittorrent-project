@@ -1,7 +1,7 @@
 /*
- * storage.c — armazenamento local de chunks por ObjectID (CP2, Aluno 1).
- * Layout: <root>/<objectid_hex>/chunk_<i>.bin. Guarda bytes crus; a camada
- * não sabe (nem precisa) se o chunk está comprimido.
+ * storage.c — local chunk storage by ObjectID (CP2).
+ * Layout: <root>/<objectid_hex>/chunk_<i>.bin. Stores raw bytes; this layer
+ * neither knows nor needs to know whether the chunk is compressed.
  */
 #include <errno.h>
 #include <stdint.h>
@@ -14,7 +14,7 @@
 #include "../../include/peer/storage.h"
 #include "../../include/common/node.h"
 
-/* Escreve o ObjectID como 64 caracteres hex minúsculos + NUL. */
+/* Writes the ObjectID as 64 lowercase hex characters + NUL. */
 static void hex_object_id(const uint8_t object_id[NODE_ID_SIZE], char out[NODE_ID_HEX_SIZE]) {
 	static const char digits[] = "0123456789abcdef";
 	size_t i;
@@ -26,7 +26,7 @@ static void hex_object_id(const uint8_t object_id[NODE_ID_SIZE], char out[NODE_I
 	out[NODE_ID_SIZE * 2] = '\0';
 }
 
-/* mkdir tolerante: sucesso se criou ou se já existia. */
+/* tolerant mkdir: succeeds if it created the directory or it already existed. */
 static int mkdir_ok(const char *path) {
 	if (mkdir(path, 0777) == 0)
 		return 1;
@@ -76,7 +76,7 @@ int storage_put_chunk(const char *root, const uint8_t object_id[NODE_ID_SIZE],
 	if (!storage_chunk_path(path, sizeof path, root, object_id, index))
 		return 0;
 
-	/* Cria a raiz e o diretório do objeto (um nível cada). */
+	/* Creates the root and the object directory (one level each). */
 	if (!mkdir_ok(root) || !mkdir_ok(dir))
 		return 0;
 
@@ -147,7 +147,7 @@ long storage_chunk_size(const char *root, const uint8_t object_id[NODE_ID_SIZE],
 	return (long)st.st_size;
 }
 
-/* Caminho do metadado indexado por nome; recusa nome com '/'. */
+/* Path of the metadata indexed by name; rejects names containing '/'. */
 static int storage_meta_path(char *out, size_t out_cap, const char *root, const char *name) {
 	int n;
 

@@ -1,4 +1,4 @@
-"""Executa o cluster.sh e entrega a saída linha a linha (sem cores ANSI)."""
+"""Runs cluster.sh and delivers its output line by line (without ANSI colors)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ CLUSTER_SH = Path(os.environ.get("CLUSTER_SH", CLUSTER_DIR / "cluster.sh"))
 CONF_FILE = Path(os.environ.get("CLUSTER_CONF", CLUSTER_DIR / "cluster.conf"))
 CONF_EXAMPLE = CLUSTER_DIR / "cluster.conf.example"
 FIXTURES_DIR = CLUSTER_DIR / "out" / "files"
-REPORT_FILE = CLUSTER_DIR / "out" / "relatorio.md"
+REPORT_FILE = CLUSTER_DIR / "out" / "report.md"
 SCENARIOS_DIR = CLUSTER_DIR / "scenarios"
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -26,9 +26,9 @@ def clean(line: str) -> str:
 
 
 async def stream(args: list[str], on_line: Callable[[str], None], env: dict[str, str] | None = None) -> int:
-    """Roda `cluster.sh <args>`; chama on_line por linha. Devolve o código de saída.
+    """Runs `cluster.sh <args>`; calls on_line for each line. Returns the exit code.
 
-    Se a tarefa for cancelada, mata o grupo de processos inteiro (ssh incluso).
+    If the task is cancelled, kills the whole process group (ssh included).
     """
     proc = await asyncio.create_subprocess_exec(
         "bash", str(CLUSTER_SH), *args,
@@ -63,7 +63,7 @@ async def capture(args: list[str], env: dict[str, str] | None = None) -> tuple[i
 
 
 def client_rc(lines: list[str]) -> int | None:
-    """Código de retorno impresso pelo `client do` (`[rc=N]`)."""
+    """Return code printed by `client do` (`[rc=N]`)."""
     for line in reversed(lines):
         m = _RC.match(line)
         if m:
@@ -72,7 +72,7 @@ def client_rc(lines: list[str]) -> int | None:
 
 
 def parse_list(lines: list[str]) -> dict[str, list[str]]:
-    """Extrai hosts, Super Peers e clientes da saída de `cluster.sh list`."""
+    """Extracts hosts, Super Peers and clients from the output of `cluster.sh list`."""
     hosts: list[str] = []
     sps: list[str] = []
     clients: list[str] = []
@@ -82,7 +82,7 @@ def parse_list(lines: list[str]) -> dict[str, list[str]]:
             section = "h"
         elif line.startswith("Super Peers"):
             section = "s"
-        elif line.startswith("Clientes"):
+        elif line.startswith("Clients"):
             section = ""
             m = re.search(r"\b([A-Za-z]+)(\d+)\.\.([A-Za-z]+)(\d+)", line)
             if m:
@@ -95,7 +95,7 @@ def parse_list(lines: list[str]) -> dict[str, list[str]]:
 
 
 def parse_metrics(lines: list[str]) -> list[tuple[str, str]]:
-    """Converte linhas `chave: valor` / `chave=valor` em pares para uma tabela."""
+    """Converts `key: value` / `key=value` lines into pairs for a table."""
     rows: list[tuple[str, str]] = []
     for line in lines:
         if line.startswith("[") or not line.strip():

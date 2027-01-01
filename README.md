@@ -1,92 +1,147 @@
-# Trabalho de BitTorrent — Programação Distribuída 2026
+# Hybrid BitTorrent P2P Network
 
-Sistema P2P híbrido de compartilhamento de documentos para a disciplina de Programação Distribuída da UEMS (Ciência da Computação). A especificação do trabalho está em [`docs/specification/trabalho_2026_SD.pdf`](docs/specification/trabalho_2026_SD.pdf). Prazo final: **06/11/2026**.
+![C](https://img.shields.io/badge/Language-C-blue.svg)
+![Platform](https://img.shields.io/badge/Platform-Linux-lightgrey.svg)
+![License](https://img.shields.io/badge/License-MIT-green.svg)
 
-Peers compartilham documentos PDF por uma overlay de Super Peers. A localização usa uma DHT Chord (`ObjectID = SHA-256(arquivo)`). O membership usa Gossip. A metadata se mantém consistente com eleição Bully, replicação de máquina de estados, two-phase commit e transferência incremental de estado.
+A peer-to-peer file-sharing network written in C, with client peers and a self-healing overlay of Super Peers. Files are split into compressed, hash-verified chunks, located through a Chord DHT, and their metadata stays consistent across Super Peers through replicated state, two-phase commit and state transfer, even while nodes crash and rejoin.
 
-## Restrições
+## Features
 
-- Linguagem: C em Linux
-- POSIX Sockets e POSIX Threads
-- Sem banco de dados relacional
-- Mensagens TCP com framing, um header padrão, `TransactionID`, timestamp, tamanho do payload e checksum
-- PDFs divididos em chunks de 4 MB, comprimidos com LZ4, hasheados com SHA-256, transferidos em paralelo
-- Cache LFU para lookups
-- O Coordinator **não** é um terceiro processo: é um papel assumido por um Super Peer eleito (Bully, maior `NodeID` vence)
+- **Chunked transfer:** files are split into chunks of up to 4 MiB, compressed with LZ4 and verified with SHA-256. Chunks download in parallel and switch to another replica when one fails.
+- **Chord DHT:** objects are located by `ObjectID = SHA-256(file)`, with `join`, `stabilize`, `notify` and `fix_fingers`.
+- **Gossip membership:** heartbeat-based failure detection (`ALIVE` → `SUSPECT` → `FAILED`).
+- **Bully election:** one Super Peer is elected coordinator and replaced automatically when it fails.
+- **Replicated metadata:** state machine replication over an operation log, with **2PC** for every write and **incremental state transfer (IST)** for nodes that fall behind.
+- **LFU cache:** metadata lookups are cached, and entries are invalidated when a record changes.
+- **Framed TCP protocol:** a 99-byte header with transaction ID, timestamp, payload length and checksum.
+- **Multi-machine test harness:** starts Super Peers and clients over ssh, injects `kill -9` failures, inspects the ring, election and replicated state, and reports timing metrics. It also has a terminal UI.
+- **End-user app:** a terminal app that runs a Super Peer and a client on each machine. It finds other nodes through a rendezvous server and connects machines behind NAT with TCP hole punching.
 
-## Processos
+## Tech stack
 
-| Processo | Papel |
+| Layer | Tools |
 | --- | --- |
-| `peer` | Cliente: CLI, upload/download, armazenamento local, chunking, LZ4, SHA-256 |
-| `superpeer` | Nó da overlay: membership, metadata, Chord, Gossip, LFU, eleição, replicação |
-| Coordinator | Papel lógico assumido por um Super Peer após eleição Bully (2PC, SMR, IST) |
+| Core network (Super Peer, client) | C, POSIX sockets and threads, OpenSSL `libcrypto` (SHA-256), zlib, LZ4, GNU Make |
+| Rendezvous server | C (no dependencies), Docker, AWS CloudFormation (EC2, ECR, CloudWatch) |
+| App and harness UI | Python 3, [Textual](https://textual.textualize.io/) |
+| Test harnesses | Bash, ssh, tmux (optional) |
+| CI | GitHub Actions (build, unit tests, markdown lint) |
 
-Módulos compartilhados (`protocol`, `network`, `node`) pertencem aos dois processos.
-
-## Checkpoints
-
-| Checkpoint | Prazo | Foco |
-| --- | --- | --- |
-| 1 | 18/09 | Núcleo de rede: TCP, framing, `JOIN`/`ACK`, identidade do nó, bootstrap do Super Peer |
-| 2 | 30/09 | Pipeline de arquivos e metadata: chunks, LZ4, SHA-256, hash table, `ObjectID` |
-| 3 | 09/10 | Membership Gossip e Chord (`lookup`, `join`, `stabilize`, `notify`, `fix_fingers`) |
-| 4 | 21/10 | Eleição Bully e log de operações replicável (SMR) |
-| 5 | 30/10 | Cache LFU, 2PC, transferência incremental de estado |
-| 6 | 06/11 | Integração, demos, testes e documentação final |
-
-O grupo só avança quando o checkpoint atual está funcionando. Cada checkpoint também exige um deliverable escrito.
-
-## Estrutura do repositório
+## Project structure
 
 ```text
 .
-├── config/                 Arquivos .conf dos nós (IP, porta, tipo, Super Peers de bootstrap)
-├── data/                   Saída em tempo de execução (não é código-fonte)
-│   ├── logs/               Logs de operação / persistência do SMR
-│   └── storage/            Chunks locais após upload
+├── src/
+│   ├── common/        # protocol, framing, networking, node identity, config, compression
+│   ├── peer/          # client: upload, download, chunking, replicas, storage, session mode
+│   └── superpeer/     # Chord, gossip, Bully, SMR/2PC/IST, metadata, LFU cache
+├── include/           # public headers, mirroring src/
+├── config/            # sample node configurations
+├── app/               # end-user terminal app (Super Peer + client per machine, NAT tunnel)
+├── rendezvous/        # rendezvous server, CLI helper, NAT probe, AWS deployment
+├── tests/
+│   ├── unit/          # unit tests (make test)
+│   ├── checkpoints/   # single-machine acceptance scripts, one per feature set
+│   ├── e2e/           # single-machine end-to-end scenario
+│   ├── cluster/       # multi-machine harness, scenarios and TUI
+│   └── shared/        # shared harness helpers, configs and test fixtures
 ├── docs/
-│   ├── specification/      PDF da especificação do trabalho
-│   └── checkpoint-0N-*/    Documentação de cada fase
-│       ├── deliverable/    Documento exigido ao final do checkpoint
-│       ├── descriptions/   Notas de módulos e protocolo
-│       └── plans/          Planos de implementação
-├── include/                Headers públicos, espelhando src/
-│   ├── common/             protocol.h, network.h, node.h
-│   ├── peer/               peer, storage, chunk, compression, sha256
-│   └── superpeer/          metadata, hashtable, chord, gossip, cache, election, replication
-├── scripts/demo/           Scripts reprodutíveis de demo do Super Peer / Peer
-├── src/                    Implementação (.c), mesma divisão de include/
-├── tests/                  Testes unitários e de integração
-│   ├── common/
-│   ├── peer/
-│   ├── superpeer/
-│   └── integration/
-└── third_party/            Bibliotecas de terceiros (LZ4, SHA-256), não é código do projeto
+│   ├── REPORT.md      # what was built and how it was tested
+│   └── specification.pdf
+└── Makefile
 ```
 
-Diretórios vazios mantêm um `.gitkeep` para o Git rastreá-los.
+## Getting started
 
-### `docs/`
+### Prerequisites
 
-Uma pasta por checkpoint. Coloque o material a ser avaliado em `deliverable/`, notas de pesquisa e design em `descriptions/`, e o plano de implementação em `plans/`.
+Linux x86-64, `gcc`, `make`, and the OpenSSL, zlib and LZ4 development headers. Python 3 is also required for the app, the harness UI and the test fixtures.
 
-### `src/` e `include/`
+```bash
+# Debian / Ubuntu
+sudo apt install build-essential libssl-dev zlib1g-dev liblz4-dev python3 python3-venv
 
-Agrupados pela divisão de processos definida na especificação:
+# Fedora
+sudo dnf install gcc make openssl-devel zlib-ng-compat-devel lz4-devel python3
+```
 
-- **common** — `protocol`, `network`, `node` (identidade, sockets, framing)
-- **peer** — CLI, armazenamento local, chunking, compressão, hashing
-- **superpeer** — hash table de metadata, Chord, Gossip, cache, eleição, replicação
+### Build and test
 
-Os headers ficam em `include/`; as implementações ficam em `src/`. A lógica do Coordinator fica dentro do Super Peer (`election`, `replication`).
+```bash
+make          # builds bin/superpeer, bin/client (and bin/node, used by the harnesses)
+make test     # runs the unit tests; every binary ends with "tests ok"
+```
 
-### `config/`, `data/`, `third_party/`
+### Run a local network
 
-- **config** — configurações de inicialização para não deixar endereços fixos no código (`sp1.conf`, `peer1.conf`, …)
-- **data** — arquivos escritos pelos processos em execução (chunks, logs). Trate como descartável; não commite conteúdo real
-- **third_party** — bibliotecas C externas permitidas pela especificação (LZ4, SHA-256). O código do projeto fica em `src/`
+Start two Super Peers. The second one joins the overlay through the first:
 
-### `tests/` e `scripts/`
+```bash
+./bin/superpeer config/sp1.conf     # listens on 127.0.0.1:8001
+./bin/superpeer config/sp2.conf     # listens on 127.0.0.1:8002, bootstraps from 8001
+```
 
-Os testes seguem a mesma divisão common / peer / superpeer, mais `tests/integration/` para cenários multi-processo (lookup do Chord, `kill -9`, eleição, IST). Os scripts de demo do checkpoint 6 ficam em `scripts/demo/`. O harness que sobe Super Peers e clientes em várias máquinas por ssh, com clientes persistentes, está em `tests/cluster/` (guia em `tests/cluster/README.md`).
+From another terminal, upload a file through one Super Peer and download it through the other:
+
+```bash
+./bin/client --cmd upload   --file report.pdf --host 127.0.0.1 --port 8001
+./bin/client --cmd download --name report.pdf --output copy.pdf --host 127.0.0.1 --port 8002
+./bin/client --cmd state    --host 127.0.0.1 --port 8002     # LogIndex, objects, cache stats
+./bin/client --interactive  --host 127.0.0.1 --port 8001     # session: upload, download, lookup, put, state, ...
+```
+
+A `.conf` file has four keys: `ip`, `port`, `type` and `bootstrap`. Run `./bin/client` with no arguments to list its commands. Chunks are stored under `storage/`, relative to the working directory.
+
+### Test scenarios
+
+```bash
+tests/e2e/run.sh                 # 3 Super Peers: uploads, crash and rejoin, IST, cache, byte-by-byte download check
+tests/e2e/watch.sh               # the same scenario in tmux panes
+tests/checkpoints/c2/run.sh      # c1/demo.sh, c2 … c5: one acceptance script per feature set
+```
+
+### Multi-machine cluster
+
+The harness reads a list of machines from `tests/cluster/cluster.conf`. By default it starts 3 Super Peers and 30 clients on each machine. A `host <name> local` line runs everything on the current machine, with no ssh. See [`tests/cluster/README.md`](tests/cluster/README.md) for details.
+
+```bash
+cp tests/cluster/cluster.conf.example tests/cluster/cluster.conf   # edit hosts and users
+tests/cluster/cluster.sh copy-keys && tests/cluster/cluster.sh check
+tests/cluster/cluster.sh deploy
+tests/cluster/run.sh smoke       # one upload and one download across machines
+tests/cluster/run.sh final       # one phase per requirement; writes tests/cluster/out/report.md
+tests/cluster/run.sh load        # every client uploading and downloading at once
+tests/cluster/tui/run.sh         # terminal UI on top of the harness
+```
+
+Useful variables: `CLUSTER_CONF` (alternative config file), `CLUSTER_KEEP=1` (keep the cluster running after a scenario) and `WAVE=<n>` (limit how many clients act at once in `load`).
+
+### End-user app
+
+```bash
+make -C rendezvous && rendezvous/rendezvous -p 7000 -t 60 -v   # on a reachable host
+make && app/run.sh                                             # on each user machine
+```
+
+The app creates `app/.venv` on its first run. Enter the rendezvous address in the *Settings* tab. `rendezvous/deploy.sh up` deploys the server to an AWS EC2 instance. The app reads two optional variables: `BT_BIN_DIR` (default `bin/`) and `BT_DATA_DIR` (default `app/data/`). See [`app/README.md`](app/README.md) and [`rendezvous/README.md`](rendezvous/README.md).
+
+## Results
+
+All 19 unit test binaries pass, as do the single-machine harnesses and the multi-machine `final` scenario. The reference run of `final` used 5 Super Peers on 5 machines: election took 4.8 s, failure detection 14.2 s and IST catch-up 0.33 s. A load run with 60 concurrent clients ended with the same replicated state on every node. Full details are in [`docs/REPORT.md`](docs/REPORT.md).
+
+Known limitations:
+
+- The operation log is in memory and capped at 256 entries.
+- Chunk uploads have no timeout.
+- The app tunnel and the rendezvous server are neither authenticated nor encrypted.
+
+## Context
+
+This is a finished academic project, built in 2026 for the Distributed Programming course of the Computer Science program at the State University of Mato Grosso do Sul (UEMS).
+
+**Authors:** Joao Vitor Antunes da Silva and Guilherme Zanan Piveta.
+
+## License
+
+Released under the [MIT License](LICENSE).

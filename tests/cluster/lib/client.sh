@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Clientes persistentes. Cada um é um `bin/client --interactive` rodando na máquina
-# do host, com a stdin ligada a run/<nome>/in.fifo. Fica aberto até receber `quit`.
-# Cada comando termina com "[done N rc=R]" no log; é isso que client_wait espera.
+# Persistent clients. Each one is a `bin/client --interactive` running on the host
+# machine, with stdin connected to run/<name>/in.fifo. It stays open until it receives `quit`.
+# Each command ends with "[done N rc=R]" in the log; that is what client_wait waits for.
 
 client_log() { printf '%s/%s.log' "$LOGS" "$1"; }
 
@@ -9,16 +9,16 @@ client_sent_file() { printf '%s/%s.sent' "$STATE" "$1"; }
 
 client_sent() { cat "$(client_sent_file "$1")" 2>/dev/null || echo 0; }
 
-# Caminho absoluto de um arquivo de teste (run/files/...) no host do cliente.
+# Absolute path of a test file (run/files/...) on the client's host.
 client_file() {
     local name="$1" f="$2"
     printf '%s/run/files/%s' "$(host_abs "${CLIENT_HOST[$name]}")" "$f"
 }
 
-# Diretório de trabalho do cliente no host (onde ficam o storage e as saídas).
+# Client working directory on the host (where the storage and outputs live).
 client_dir() { printf '%s/run/%s' "$(host_abs "${CLIENT_HOST[$1]}")" "$1"; }
 
-# Mostra as linhas de um comando de cliente entre o [done N-1] e o [done N].
+# Shows the lines of a client command between [done N-1] and [done N].
 client_output() {
     local name="$1" n="$2" file
     file="$(client_log "$name")"
@@ -31,7 +31,7 @@ client_output() {
             $0 ~ "^\\[done " cur " rc=" { exit }'
 }
 
-# Sobe os clientes dados (padrão: todos) e espera o [ready] de cada um.
+# Starts the given clients (default: all) and waits for each one's [ready].
 clients_start() {
     local -a names=("$@")
     local name h abs
@@ -58,7 +58,7 @@ clients_start() {
     done
     local i rc=0
     for i in "${!pids[@]}"; do
-        wait "${pids[$i]}" || { echo "falha ao subir clientes em ${hs[$i]}" >&2; rc=1; }
+        wait "${pids[$i]}" || { echo "failed to start clients on ${hs[$i]}" >&2; rc=1; }
     done
     [[ $rc -eq 0 ]] || return 1
     for name in "${names[@]}"; do
@@ -66,14 +66,14 @@ clients_start() {
     done
     for name in "${names[@]}"; do
         wait_line "$(client_log "$name")" '^\[ready\]$' 20 || {
-            echo "cliente $name não ficou pronto" >&2
+            echo "client $name did not become ready" >&2
             return 1
         }
     done
-    say "${#names[@]} cliente(s) abertos"
+    say "${#names[@]} client(s) open"
 }
 
-# Espera uma linha casando com o padrão (extended regex, depois do carimbo).
+# Waits for a line matching the pattern (extended regex, after the timestamp).
 wait_line() {
     local file="$1" pattern="$2" timeout="$3" end
     end=$((SECONDS + timeout))
@@ -86,7 +86,7 @@ wait_line() {
     return 1
 }
 
-# client_send <nome> <linha...>: escreve o comando e imprime o número dele na sessão.
+# client_send <name> <line...>: writes the command and prints its number in the session.
 client_send() {
     local name="$1" n
     shift
@@ -96,7 +96,7 @@ client_send() {
     printf '%s\n' "$n"
 }
 
-# client_send_many: lê "nome linha..." da stdin e manda tudo, uma conexão por host.
+# client_send_many: reads "name line..." from stdin and sends everything, one connection per host.
 client_send_many() {
     local line name h
     local -A by_host=()
@@ -112,7 +112,7 @@ client_send_many() {
     done
 }
 
-# client_wait <nome> <N> [timeout]: espera "[done N rc=R]" e devolve R.
+# client_wait <name> <N> [timeout]: waits for "[done N rc=R]" and returns R.
 client_wait() {
     local name="$1" n="$2" timeout="${3:-60}" file rc end
     file="$(client_log "$name")"
@@ -125,11 +125,11 @@ client_wait() {
         fi
         sleep 0.2
     done
-    echo "tempo esgotado (${timeout}s) esperando o comando $n do cliente $name" >&2
+    echo "timed out (${timeout}s) waiting for command $n of client $name" >&2
     return 124
 }
 
-# client_do <nome> <linha...>: envia, espera e devolve o rc do comando.
+# client_do <name> <line...>: sends, waits and returns the command's rc.
 client_do() {
     local name="$1" n
     shift
@@ -137,10 +137,10 @@ client_do() {
     client_wait "$name" "$n" "${CLIENT_TIMEOUT:-60}"
 }
 
-# client_batch <nome> <arquivo>: manda um arquivo de comandos e espera o último.
+# client_batch <name> <file>: sends a file of commands and waits for the last one.
 client_batch() {
     local name="$1" file="$2" line trimmed n=0 last
-    [[ -f "$file" ]] || { echo "arquivo não encontrado: $file" >&2; return 1; }
+    [[ -f "$file" ]] || { echo "file not found: $file" >&2; return 1; }
     local payload=""
     while IFS= read -r line || [[ -n "$line" ]]; do
         trimmed="${line#"${line%%[![:space:]]*}"}"
@@ -155,7 +155,7 @@ client_batch() {
     client_wait "$name" "$last" "${CLIENT_TIMEOUT:-120}"
 }
 
-# client_stop: pede o fim da sessão (quit); se não fechar em 5 s, SIGTERM/SIGKILL.
+# client_stop: asks the session to end (quit); if it does not close within 5 s, SIGTERM/SIGKILL.
 client_stop() {
     local name="$1"
     rrun "${CLIENT_HOST[$name]}" send "$name" quit 2>/dev/null || true
@@ -177,18 +177,18 @@ clients_stop() {
     for p in "${pids[@]}"; do wait "$p" || true; done
 }
 
-# Digita direto na sessão do cliente (Ctrl-D sai).
+# Types directly into the client session (Ctrl-D exits).
 client_attach() {
     local name="$1" h abs
     h="${CLIENT_HOST[$name]}"
     abs="$(host_abs "$h")"
-    echo "conectado a $name em $h. Digite comandos; Ctrl-D sai (o cliente continua aberto)."
+    echo "connected to $name on $h. Type commands; Ctrl-D exits (the client stays open)."
     ( rexec_stream "$h" "cat > '$abs/run/$name/in.fifo'" )
 }
 
 clients_status() {
     local h name state pid life
-    printf '%-8s %-6s %-6s %-6s %s\n' NOME HOST ESTADO VIDA SUPERPEER
+    printf '%-8s %-6s %-6s %-6s %s\n' NAME HOST STATE LIFE SUPERPEER
     for h in "${HOST_LIST[@]}"; do
         local -a names
         mapfile -t names < <(clients_on_host "$h")

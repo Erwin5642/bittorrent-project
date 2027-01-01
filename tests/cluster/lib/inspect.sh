@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Inspeção dos Super Peers: membership, Chord, coordenador, metadados, estado do SMR e eventos.
-# Tudo sai de duas fontes que o harness já tem: os logs espelhados em tests/cluster/logs
-# (membros, sucessor, fingers, eleição, metadados, 2PC, IST) e o GET_STATE ao vivo (state).
-# O Super Peer não registra o predecessor, então ele não aparece aqui.
+# Super Peer inspection: membership, Chord, coordinator, metadata, SMR state and events.
+# Everything comes from two sources the harness already has: the mirrored logs in tests/cluster/logs
+# (members, successor, fingers, election, metadata, 2PC, IST) and the live GET_STATE (state).
+# The Super Peer does not log its predecessor, so it does not appear here.
 
-# Nomes pedidos (padrão: todos os Super Peers). Confere se existem e se têm log.
+# Requested names (default: all Super Peers). Checks that they exist and have a log.
 ins_names() {
     local n
     INS_NAMES=()
@@ -13,23 +13,23 @@ ins_names() {
         return 0
     fi
     for n in "$@"; do
-        [[ -n "${NODE_HOST[$n]:-}" ]] || { echo "erro: Super Peer desconhecido: $n" >&2; return 1; }
+        [[ -n "${NODE_HOST[$n]:-}" ]] || { echo "error: unknown Super Peer: $n" >&2; return 1; }
         INS_NAMES+=("$n")
     done
 }
 
-# Log do nó sem o carimbo de hora. Falha (com aviso) se o log não existe.
+# Node log without the timestamp. Fails (with a warning) if the log does not exist.
 ins_cat() {
     local f
     f="$(node_log "$1")"
-    [[ -e "$f" ]] || { echo "sem log de $1 (o cluster está no ar? rode: cluster.sh up)" >&2; return 1; }
+    [[ -e "$f" ]] || { echo "no log for $1 (is the cluster up? run: cluster.sh up)" >&2; return 1; }
     sed -E 's/^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3} //' "$f"
 }
 
-# NodeID (hex) do nó, lido do log; vazio se o nó ainda não imprimiu.
+# Node's NodeID (hex), read from the log; empty if the node has not printed it yet.
 ins_nodeid() { ins_cat "$1" 2>/dev/null | awk '/^NodeID: /{ id = $2 } END { print id }'; }
 
-# Nome do Super Peer com esse NodeID (ou os 12 primeiros dígitos, se for desconhecido).
+# Name of the Super Peer with that NodeID (or the first 12 digits, if unknown).
 ins_name_of_id() {
     local id="$1" n
     for n in "${NODE_LIST[@]}"; do
@@ -38,18 +38,18 @@ ins_name_of_id() {
     printf '%s' "${id:0:12}"
 }
 
-# Nome do Super Peer de um ip:porta (ou o próprio ip:porta).
+# Name of the Super Peer at an ip:port (or the ip:port itself).
 ins_name_of_ep() { node_by_endpoint "$1" || printf '%s' "$1"; }
 
-# Carrega INS_ID[nome] com o NodeID de todos os Super Peers.
+# Loads INS_ID[name] with the NodeID of every Super Peer.
 ins_load_ids() {
     local n
     declare -gA INS_ID=()
     for n in "${NODE_LIST[@]}"; do INS_ID[$n]="$(ins_nodeid "$n")"; done
 }
 
-# Estado de cada membro segundo a tabela do nó: o último visto no log, em ordem de tempo.
-# Preenche INS_MS[ip:porta]=ALIVE|SUSPECT|FAILED|REMOVED.
+# State of each member according to the node's table: the last one seen in the log, in time order.
+# Fills INS_MS[ip:port]=ALIVE|SUSPECT|FAILED|REMOVED.
 ins_load_members() {
     local ep st
     declare -gA INS_MS=()
@@ -63,11 +63,11 @@ ins_load_members() {
 
 # --- members ---------------------------------------------------------------
 
-# Matriz observador x membro: o que a tabela de cada Super Peer diz de cada membro.
+# Observer x member matrix: what each Super Peer's table says about each member.
 cmd_members() {
     ins_names "$@" || return 1
     local obs m cell
-    printf '%-9s' 'OBSERVA'
+    printf '%-9s' 'OBSERVER'
     for m in "${NODE_LIST[@]}"; do printf '%-9s' "$m"; done
     echo
     for obs in "${INS_NAMES[@]}"; do
@@ -80,14 +80,14 @@ cmd_members() {
         echo
     done
     echo
-    echo "Fonte: último SUPERPEER (tabela impressa na partida e a cada JOIN) e eventos SUSPECT/FAILED do log de cada observador."
-    echo "'-' = o nó nunca imprimiu esse membro. As atualizações por gossip não vão para o log, então só o SUSPECT/FAILED é acompanhado depois da partida."
+    echo "Source: last SUPERPEER (table printed at startup and on each JOIN) and SUSPECT/FAILED events from each observer's log."
+    echo "'-' = the node never printed that member. Gossip updates do not go to the log, so only SUSPECT/FAILED is tracked after startup."
 }
 
 # --- chord -----------------------------------------------------------------
 
-# Anel pelo NodeID, com o sucessor que cada nó reporta e o que a ordem do anel espera.
-# Com --fingers, também as entradas da finger table que o nó registrou.
+# Ring by NodeID, with the successor each node reports and the one the ring order expects.
+# With --fingers, also the finger table entries the node logged.
 cmd_chord() {
     local fingers=0 a
     local -a want=()
@@ -103,18 +103,18 @@ cmd_chord() {
     local -a ring=()
     mapfile -t ring < <(for n in "${NODE_LIST[@]}"; do [[ -n "${INS_ID[$n]}" ]] && echo "${INS_ID[$n]} $n"; done | sort | awk '{ print $2 }')
     if [[ ${#ring[@]} -eq 0 ]]; then
-        echo "nenhum Super Peer imprimiu o NodeID ainda" >&2
+        echo "no Super Peer has printed its NodeID yet" >&2
         return 1
     fi
 
-    printf '%-4s %-8s %-14s %-9s %-9s %s\n' POS NOME NODEID SUCESSOR ESPERADO STATUS
+    printf '%-4s %-8s %-14s %-9s %-9s %s\n' POS NAME NODEID SUCCESSOR EXPECTED STATUS
     local i name succ expect pos n j cand
     for name in "${ring[@]}"; do
         [[ " ${INS_NAMES[*]} " == *" $name "* ]] || continue
         ins_load_members "$name"
         pos=0
         for i in "${!ring[@]}"; do [[ "${ring[$i]}" == "$name" ]] && pos=$i; done
-        # esperado: o próximo no anel que o próprio nó não dá como FAILED/REMOVED
+        # expected: the next node in the ring that this node does not mark as FAILED/REMOVED
         expect="$name"
         for ((j = 1; j < ${#ring[@]}; j++)); do
             cand="${ring[$(((pos + j) % ${#ring[@]}))]}"
@@ -127,15 +127,15 @@ cmd_chord() {
         succ="$(ins_cat "$name" 2>/dev/null | awk '/^Successor -> /{ s = $3 } END { print s }')"
         succ="${succ:+$(ins_name_of_ep "$succ")}"
         printf '%-4s %-8s %-14s %-9s %-9s %s\n' "$pos" "$name" "${INS_ID[$name]:0:12}…" "${succ:--}" "$expect" \
-            "$([[ -z "$succ" ]] && echo 'sem sucessor no log' || { [[ "$succ" == "$expect" ]] && echo ok || echo DIVERGE; })"
+            "$([[ -z "$succ" ]] && echo 'no successor in log' || { [[ "$succ" == "$expect" ]] && echo ok || echo DIVERGES; })"
     done
     echo
-    echo "Ordem do anel = NodeID crescente. ESPERADO ignora quem o nó já marcou FAILED. O predecessor não é registrado pelo Super Peer."
+    echo "Ring order = ascending NodeID. EXPECTED skips nodes this node already marked FAILED. The Super Peer does not log its predecessor."
 
     if ((fingers)); then
         for name in "${INS_NAMES[@]}"; do
             echo
-            echo "Finger table de $name (só as entradas registradas no log; as demais apontam para o próprio nó):"
+            echo "Finger table of $name (only the entries logged; the rest point to the node itself):"
             ins_cat "$name" 2>/dev/null | awk '
                 match($0, /^Finger\[[0-9]+\] -> /) { i = substr($0, 8, index($0, "]") - 8); f[i] = $NF }
                 END { for (i in f) print i, f[i] }' | sort -n | {
@@ -156,12 +156,12 @@ cmd_chord() {
 
 # --- coordinator -----------------------------------------------------------
 
-# Quem cada Super Peer reconhece como coordenador, e se todos concordam.
+# Who each Super Peer recognizes as coordinator, and whether they all agree.
 cmd_coordinator() {
     ins_names "$@" || return 1
     ins_load_ids
     local name id elections coord agreed="" mixed=0 expected
-    printf '%-8s %-14s %-10s %s\n' NOME COORDENADOR ELEICOES INICIOU_ULTIMA
+    printf '%-8s %-14s %-10s %s\n' NAME COORDINATOR ELECTIONS LAST_STARTED_BY
     for name in "${INS_NAMES[@]}"; do
         id="$(ins_cat "$name" 2>/dev/null | awk '/^COORDINATOR /{ c = $2 } END { print c }')"
         elections="$(ins_cat "$name" 2>/dev/null | grep -c '^ELECTION started by ' || true)"
@@ -175,18 +175,18 @@ cmd_coordinator() {
     expected="$(node_highest)"
     echo
     if [[ -z "$agreed" ]]; then
-        echo "nenhum coordenador anunciado ainda"
+        echo "no coordinator announced yet"
     elif ((mixed)); then
-        echo "DIVERGÊNCIA: os Super Peers não concordam sobre o coordenador"
+        echo "DIVERGENCE: the Super Peers do not agree on the coordinator"
     else
-        echo "todos reconhecem $agreed (esperado pela maior prioridade, com todos vivos: $expected)"
+        echo "all recognize $agreed (expected by highest priority, with everyone alive: $expected)"
     fi
 }
 
 # --- state -----------------------------------------------------------------
 
-# Estado ao vivo (GET_STATE) de cada Super Peer: LogIndex, objetos, cache LFU.
-# Com --files, a matriz arquivo x Super Peer com a versão de cada um.
+# Live state (GET_STATE) of each Super Peer: LogIndex, objects, LFU cache.
+# With --files, the file x Super Peer matrix with each one's version.
 cmd_state() {
     local files=0 a
     local -a want=()
@@ -208,12 +208,12 @@ cmd_state() {
     done
     wait "${pids[@]}" 2>/dev/null
 
-    printf '%-8s %-9s %-8s %-8s %-8s %-10s %s\n' NOME LOGINDEX OBJETOS HITS MISSES EVICTIONS HIT_RATE
+    printf '%-8s %-9s %-8s %-8s %-8s %-10s %s\n' NAME LOGINDEX OBJECTS HITS MISSES EVICTIONS HIT_RATE
     local idx obj hits miss ev rate silent=""
     local -A seen_idx=() seen_obj=()
     for name in "${INS_NAMES[@]}"; do
         if [[ -e "$dir/$name.fail" || ! -s "$dir/$name" ]]; then
-            printf '%-8s %s\n' "$name" "sem resposta"
+            printf '%-8s %s\n' "$name" "no response"
             silent+="$name "
             continue
         fi
@@ -226,17 +226,17 @@ cmd_state() {
     done
     echo
     if [[ ${#seen_idx[@]} -eq 0 ]]; then
-        echo "nenhum Super Peer respondeu (o cluster está no ar? rode: cluster.sh up)"
+        echo "no Super Peer responded (is the cluster up? run: cluster.sh up)"
         return 1
     elif [[ ${#seen_idx[@]} -le 1 && ${#seen_obj[@]} -le 1 ]]; then
-        echo "consistente: mesmo LogIndex e mesmo número de objetos nos Super Peers que responderam${silent:+ (sem resposta: ${silent% })}"
+        echo "consistent: same LogIndex and same number of objects on the Super Peers that responded${silent:+ (no response: ${silent% })}"
     else
-        echo "DIVERGÊNCIA: LogIndex ou número de objetos diferem entre os Super Peers (SMR ainda propagando, ou nó atrasado)"
+        echo "DIVERGENCE: LogIndex or number of objects differ between the Super Peers (SMR still propagating, or a lagging node)"
     fi
 
     if ((files)); then
         echo
-        printf '%-28s' ARQUIVO
+        printf '%-28s' FILE
         for name in "${INS_NAMES[@]}"; do printf '%-8s' "$name"; done
         echo
         local f v
@@ -253,8 +253,8 @@ cmd_state() {
 
 # --- metadata --------------------------------------------------------------
 
-# Metadados (arquivo, tamanho, ObjectID, chunks) que cada Super Peer registrou no log.
-# Filtro opcional: parte do nome do arquivo.
+# Metadata (file, size, ObjectID, chunks) that each Super Peer recorded in its log.
+# Optional filter: part of the file name.
 cmd_metadata() {
     local filter="${1:-}" name
     ins_names || return 1
@@ -278,31 +278,31 @@ cmd_metadata() {
         END {
             for (f in rec) {
                 split(rec[f], r, "\t")
-                printf "Arquivo   %s\nTamanho   %s bytes\nObjectID  %s\nChunks    %s\n", f, r[1], r[2], r[3]
+                printf "File      %s\nSize      %s bytes\nObjectID  %s\nChunks    %s\n", f, r[1], r[2], r[3]
                 n = split(r[4], c, ",")
                 for (i = 1; i <= n; i++) printf "  chunk %d  %s\n", i - 1, c[i]
-                printf "Registrado no log de: %s\n\n", who[f]
+                printf "Recorded in the log of: %s\n\n", who[f]
             }
         }'
 }
 
 # --- lookup ----------------------------------------------------------------
 
-# Caminho Chord até o dono de um objeto, com os nomes dos Super Peers.
-# <nome|object-id> [SP]; com o nome, o ObjectID sai do log de metadados.
+# Chord path to an object's owner, with the Super Peer names.
+# <name|object-id> [SP]; with the name, the ObjectID comes from the metadata log.
 cmd_lookup() {
-    [[ $# -ge 1 ]] || { echo "uso: lookup <nome|object-id> [SP]" >&2; return 1; }
+    [[ $# -ge 1 ]] || { echo "usage: lookup <name|object-id> [SP]" >&2; return 1; }
     local key="$1" via="${2:-${NODE_LIST[0]}}" oid h abs line ep
-    [[ -n "${NODE_HOST[$via]:-}" ]] || { echo "erro: Super Peer desconhecido: $via" >&2; return 1; }
+    [[ -n "${NODE_HOST[$via]:-}" ]] || { echo "error: unknown Super Peer: $via" >&2; return 1; }
     if [[ "$key" =~ ^[0-9a-fA-F]{64}$ ]]; then
         oid="$key"
     else
-        oid="$(cmd_metadata "$key" 2>/dev/null | awk -v f="$key" '$1 == "Arquivo" { ok = ($2 == f) } ok && $1 == "ObjectID" { print $2; exit }')"
-        [[ -n "$oid" ]] || { echo "ObjectID de '$key' não está nos logs (nome exato; ou passe o ObjectID de 64 dígitos)" >&2; return 1; }
+        oid="$(cmd_metadata "$key" 2>/dev/null | awk -v f="$key" '$1 == "File" { ok = ($2 == f) } ok && $1 == "ObjectID" { print $2; exit }')"
+        [[ -n "$oid" ]] || { echo "ObjectID of '$key' is not in the logs (exact name; or pass the 64-digit ObjectID)" >&2; return 1; }
     fi
     h="${NODE_HOST[$via]}"
     abs="$(host_abs "$h")" || return 1
-    echo "consultando $via ($(node_endpoint "$via")) pelo ObjectID $oid"
+    echo "querying $via ($(node_endpoint "$via")) for ObjectID $oid"
     REXEC_TIMEOUT=20 rexec "$h" "'$abs/bin/client' --cmd lookup --object-id '$oid' --host '$(node_ip "$via")' --port ${NODE_PORT[$via]}" |
         while IFS= read -r line; do
             if [[ "$line" =~ ^[0-9.]+:[0-9]+$ ]]; then
@@ -318,11 +318,11 @@ cmd_lookup() {
 
 # --- events ----------------------------------------------------------------
 
-# Últimos eventos de um Super Peer, por categoria. Sem categoria: tudo, menos o ruído
-# periódico (HEARTBEAT, GOSSIP, PING). 'all' inclui o ruído.
-# uso: events <SP> [membership|election|chord|2pc|ist|lfu|log|metadata|all|regex] [N]
+# Latest events of a Super Peer, by category. Without a category: everything except the
+# periodic noise (HEARTBEAT, GOSSIP, PING). 'all' includes the noise.
+# usage: events <SP> [membership|election|chord|2pc|ist|lfu|log|metadata|all|regex] [N]
 cmd_events() {
-    [[ $# -ge 1 ]] || { echo "uso: events <SP> [categoria|regex] [N]  (categorias: membership election chord 2pc ist lfu log metadata all)" >&2; return 1; }
+    [[ $# -ge 1 ]] || { echo "usage: events <SP> [category|regex] [N]  (categories: membership election chord 2pc ist lfu log metadata all)" >&2; return 1; }
     local name="$1" cat="${2:-}" n="${3:-40}" re
     ins_names "$name" || return 1
     case "$cat" in
@@ -339,7 +339,7 @@ cmd_events() {
     *) re="$cat" ;;
     esac
     if [[ -n "$re" ]]; then
-        # o carimbo fica: aqui ele é o que interessa
+        # the timestamp stays: here it is what matters
         grep -E "^[0-9:.]{12} ${re#^}" "$(node_log "$name")" | tail -n "$n"
     elif [[ "$cat" == all ]]; then
         tail -n "$n" "$(node_log "$name")"
@@ -350,12 +350,12 @@ cmd_events() {
 
 # --- overview --------------------------------------------------------------
 
-# Uma linha por Super Peer, só com o que os logs e o ssh já dizem (nada de GET_STATE).
+# One line per Super Peer, using only what the logs and ssh already tell us (no GET_STATE).
 cmd_overview() {
     ins_names "$@" || return 1
     ins_load_ids
     local name proc succ coord id idx alive susp fail st
-    printf '%-8s %-6s %-14s %-9s %-12s %-8s %s\n' NOME PROC NODEID SUCESSOR COORDENADOR LOGINDEX 'MEMBROS(A/S/F)'
+    printf '%-8s %-6s %-14s %-9s %-12s %-8s %s\n' NAME PROC NODEID SUCCESSOR COORDINATOR LOGINDEX 'MEMBERS(A/S/F)'
     for name in "${INS_NAMES[@]}"; do
         proc="$(rrun "${NODE_HOST[$name]}" alive "$name" 2>/dev/null | awk '{ print $2 }')"
         succ="$(ins_cat "$name" 2>/dev/null | awk '/^Successor -> /{ s = $3 } END { print s }')"

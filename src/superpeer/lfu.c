@@ -41,7 +41,7 @@ void lfu_destroy(lfu_cache_t *cache) {
   pthread_mutex_destroy(&cache->lock);
 }
 
-/* Slot da chave, ou -1. Quem chama segura o lock. */
+/* Slot of the key, or -1. The caller holds the lock. */
 static long find_key(const lfu_cache_t *cache, const char *key) {
   size_t i;
 
@@ -85,7 +85,7 @@ int lfu_get(lfu_cache_t *cache, const char *key, uint8_t *out, size_t out_cap,
   return 1;
 }
 
-/* Slot livre, ou o de menor frequência e acesso mais antigo. Quem chama segura o lock. */
+/* Free slot, or the one with the lowest frequency and oldest access. The caller holds the lock. */
 static size_t pick_slot(const lfu_cache_t *cache, int *evicted) {
   size_t i;
   size_t victim = 0;
@@ -132,7 +132,7 @@ int lfu_put(lfu_cache_t *cache, const char *key, const uint8_t object_id[METADAT
   pthread_mutex_lock(&cache->lock);
   slot = find_key(cache, key);
   if (slot >= 0) {
-    /* Outro miss da mesma chave chegou antes: troca o valor, mantém a frequência. */
+    /* Another miss for the same key arrived first: replace the value, keep the frequency. */
     e = &cache->entries[slot];
     free(e->value);
   } else {

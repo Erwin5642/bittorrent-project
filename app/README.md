@@ -1,51 +1,51 @@
-# App BitTorrent (cliente final)
+# BitTorrent App (final client)
 
-Interface de terminal (Textual) que roda **um Super Peer e um cliente** nesta máquina.
+Terminal UI (Textual) that runs **one Super Peer and one client** on this machine.
 
 ```bash
-make                 # na raiz: gera bin/superpeer e bin/client
-app/run.sh           # cria app/.venv na primeira vez (precisa de rede)
+make                 # at the root: builds bin/superpeer and bin/client
+app/run.sh           # creates app/.venv on the first run (needs network access)
 ```
 
-## O que acontece ao abrir
+## What happens on startup
 
-1. Lê `app/data/config.json` (rendezvous, portas, IP anunciado).
-2. Roda `rendezvous/rdv.sh <servidor> register <porta-do-SP>`: o servidor guarda o endereço
-   público e devolve até 3 outros Super Peers.
-3. Sobe o **túnel** (hole punching TCP, `app/tunnel.py`) e espera abrir a conexão com um dos Super Peers
-   devolvidos (até 45 s). Sem nenhum túnel, nada é iniciado (para não criar uma rede separada).
-4. Grava `app/data/superpeer/sp.conf`: `ip=` é o IP público devolvido; `bootstrap=` só aparece
-   se o servidor devolveu algum Super Peer.
-   **Sem rendezvous configurado, ou se ele não responder, nada é iniciado**: o app abre a aba
-   Configuração com o motivo.
-5. Sobe o Super Peer e o cliente (`bin/client --interactive`, falando com o Super Peer local).
-6. Renova o registro a cada 20 s. Ao sair (`Ctrl+Q`), faz `unregister` e encerra os processos.
+1. Reads `app/data/config.json` (rendezvous, ports, announced IP).
+2. Runs `rendezvous/rdv.sh <server> register <SP-port>`: the server stores the public address
+   and returns up to 3 other Super Peers.
+3. Brings up the **tunnel** (TCP hole punching, `app/tunnel.py`) and waits for the connection to one of the returned
+   Super Peers to open (up to 45 s). With no tunnel, nothing is started (to avoid creating a separate network).
+4. Writes `app/data/superpeer/sp.conf`: `ip=` is the public IP returned; `bootstrap=` only appears
+   if the server returned any Super Peer.
+   **Without a configured rendezvous, or if it does not respond, nothing is started**: the app opens the
+   Settings tab with the reason.
+5. Starts the Super Peer and the client (`bin/client --interactive`, talking to the local Super Peer).
+6. Renews the registration every 20 s. On exit (`Ctrl+Q`), it runs `unregister` and stops the processes.
 
-## Como o túnel funciona (sem alterar o código dos Super Peers)
+## How the tunnel works (without changing the Super Peer code)
 
-O Super Peer só fala TCP com endereços de loopback. Cada nó tem um **endereço virtual** `127.x.y.z`
-derivado do id dele (`ip:porta` no rendezvous), igual em todas as máquinas; é esse o `ip=` do
-`sp.conf` e o que os Super Peers divulgam entre si. Para cada outro Super Peer, o app escuta em
-`127.x.y.z:<porta dele>` e leva as conexões por **uma** conexão TCP direta, aberta por hole punching:
-as duas pontas conectam uma na outra ao mesmo tempo, sempre a partir da mesma porta local (a "porta do
-túnel", também usada para falar com o rendezvous, comando `PUNCH`). Do outro lado, o app entrega em
-`127.0.0.1:<porta do próprio Super Peer>`; qualquer outra porta é recusada. Eventos em `app/data/tunnel.log`.
+The Super Peer only speaks TCP to loopback addresses. Each node has a **virtual address** `127.x.y.z`
+derived from its id (`ip:port` on the rendezvous), identical on every machine; this is the `ip=` in
+`sp.conf` and what the Super Peers advertise to each other. For each other Super Peer, the app listens on
+`127.x.y.z:<its port>` and carries the connections over **one** direct TCP connection opened by hole punching:
+both ends connect to each other at the same time, always from the same local port (the "tunnel
+port", also used to talk to the rendezvous, `PUNCH` command). On the other side, the app delivers to
+`127.0.0.1:<the Super Peer's own port>`; any other port is refused. Events go to `app/data/tunnel.log`.
 
-Limitações: não cifra nem autentica (o tráfego já era TCP puro); NAT simétrico impede o punching (nesse
-caso use VPN ou um relay); só Linux (usa vários endereços de loopback); **a porta do Super Peer precisa ser
-diferente em cada máquina** (o Super Peer escuta em `0.0.0.0` e ocuparia o endereço virtual de quem usa a
-mesma porta); o app precisa estar aberto nas duas pontas.
+Limitations: no encryption or authentication (the traffic was already plain TCP); symmetric NAT prevents punching (in that
+case use a VPN or a relay); Linux only (uses several loopback addresses); **the Super Peer port must be
+different on each machine** (the Super Peer listens on `0.0.0.0` and would occupy the virtual address of whoever uses the
+same port); the app must be open on both ends.
 
-## Abas
+## Tabs
 
-- **Cliente**: upload de arquivo ou de **pasta** (seletor de arquivos e pastas; uma pasta é compactada em
-  `<pasta>.zip` em `app/data/client/uploads/`, enviada como um arquivo comum e o zip temporário é apagado;
-  links simbólicos e arquivos ilegíveis são pulados e listados no painel "Saída"), download (para `app/data/client/downloads/`),
-  busca, guardar valor, linha de comando livre, tabela de operações e métricas do nó (`state`).
-  No download, a coluna de estado mostra uma barra de progresso (`████░░░░ 40%`), alimentada pelas
-  linhas `Transfer <nome> PROGRESS <chunks feitos> <total>` que o cliente emite a cada 1% de chunks.
-- **Super Peer**: estado ao vivo, log com filtro, reiniciar/parar/iniciar, re-registrar e listar
-  os Super Peers do rendezvous. Só mostra o Super Peer desta máquina.
-- **Configuração**: endereço do rendezvous, portas (Super Peer, cliente e túnel), IP anunciado, testar o servidor e reiniciar o nó.
+- **Client**: upload of a file or **folder** (file and folder picker; a folder is zipped into
+  `<folder>.zip` in `app/data/client/uploads/`, sent as a regular file, and the temporary zip is deleted;
+  symbolic links and unreadable files are skipped and listed in the "Output" panel), download (to `app/data/client/downloads/`),
+  lookup, store value, free-form command line, operations table and node metrics (`state`).
+  During a download, the status column shows a progress bar (`████░░░░ 40%`), fed by the
+  `Transfer <name> PROGRESS <chunks done> <total>` lines the client emits every 1% of chunks.
+- **Super Peer**: live state, filterable log, restart/stop/start, re-register, and list
+  the rendezvous Super Peers. Only shows this machine's Super Peer.
+- **Settings**: rendezvous address, ports (Super Peer, client and tunnel), announced IP, test the server and restart the node.
 
-Variáveis: `BT_BIN_DIR` (padrão `bin/`) e `BT_DATA_DIR` (padrão `app/data/`).
+Variables: `BT_BIN_DIR` (default `bin/`) and `BT_DATA_DIR` (default `app/data/`).

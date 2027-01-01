@@ -1,210 +1,207 @@
-# Harness distribuído (CP6)
+# Distributed harness
 
-Sobe Super Peers e clientes em várias máquinas por ssh, a partir de um arquivo
-de configuração, e roda os cenários de demonstração do Checkpoint 6. O plano e
-as decisões estão em
-[`docs/checkpoint-06-integration/plans/harness-distribuido.md`](../../docs/checkpoint-06-integration/plans/harness-distribuido.md).
+Starts Super Peers and clients on several machines over ssh, from a configuration
+file, and runs the demonstration scenarios of the complete system.
 
-Os clientes **não morrem depois de um comando**: cada um é um
-`bin/client --interactive` que fica aberto até receber `quit`, e aceita comandos
-em modo interativo ou em lote.
+Clients **do not exit after one command**: each one is a
+`bin/client --interactive` that stays open until it receives `quit`, and accepts commands
+in interactive or batch mode.
 
-## Requisitos
+## Requirements
 
-- Na máquina do operador: `bash` 5, `ssh`, `tar`, `tmux` (só para a TUI) e, para copiar
-  as chaves, `ssh-copy-id` e `sshpass`.
-- Em cada máquina: `gcc`, `make`, `libssl`, `liblz4`, `zlib`, `stdbuf`, `setsid` (o
-  `check` confere). Linux x86-64, como pede a spec.
-- As máquinas se enxergam na mesma rede, e as portas dos Super Peers estão liberadas.
+- On the operator machine: `bash` 5, `ssh`, `tar`, `tmux` (only for the TUI) and, to copy
+  the keys, `ssh-copy-id` and `sshpass`.
+- On each machine: `gcc`, `make`, `libssl`, `liblz4`, `zlib`, `stdbuf`, `setsid` (`check`
+  verifies them). Linux x86-64, as the spec requires.
+- The machines can reach each other on the same network, and the Super Peer ports are open.
 
-## Primeiros passos
+## Getting started
 
 ```bash
-cp tests/cluster/cluster.conf.example tests/cluster/cluster.conf   # ajuste hosts e usuários
-tests/cluster/cluster.sh list          # confere a topologia gerada
-tests/cluster/cluster.sh copy-keys     # copia a chave ssh (pede a senha, não grava)
-tests/cluster/cluster.sh check         # ssh, compilador, bibliotecas, relógio, portas
-tests/cluster/cluster.sh deploy        # envia o código, compila e envia os arquivos de teste
-tests/cluster/run.sh smoke             # confere rede, ssh e roster
-tests/cluster/watch.sh final           # cenário final com painéis em tmux
+cp tests/cluster/cluster.conf.example tests/cluster/cluster.conf   # adjust hosts and users
+tests/cluster/cluster.sh list          # check the generated topology
+tests/cluster/cluster.sh copy-keys     # copy the ssh key (asks for the password, does not store it)
+tests/cluster/cluster.sh check         # ssh, compiler, libraries, clock, ports
+tests/cluster/cluster.sh deploy        # send the code, build and send the test files
+tests/cluster/run.sh smoke             # check network, ssh and roster
+tests/cluster/watch.sh final           # final scenario with tmux panes
 ```
 
-`copy-keys` gera `~/.ssh/id_ed25519` se não houver chave, pergunta a senha uma vez
-(ou usa `$SSHPASS`) e roda `ssh-copy-id` nas máquinas em que a chave ainda não
-funciona. Use `--per-host` se cada máquina tem uma senha. A senha nunca vai para
-arquivo.
+`copy-keys` generates `~/.ssh/id_ed25519` if there is no key, asks for the password once
+(or uses `$SSHPASS`) and runs `ssh-copy-id` on the machines where the key does not work
+yet. Use `--per-host` if each machine has its own password. The password is never
+written to a file.
 
 ## `cluster.conf`
 
-Cada `host` gera sozinho os Super Peers e os clientes dele. Os padrões são
-**3 Super Peers e 30 clientes por máquina**:
+Each `host` generates its own Super Peers and clients. The defaults are
+**3 Super Peers and 30 clients per machine**:
 
 ```text
 set sp_per_host      3
 set clients_per_host 30
-set sp_port_base     5100        # SP k (global) usa a porta base+k
+set sp_port_base     5100        # SP k (global) uses port base+k
 set client_port_base 9000
-host m1  aluno@192.168.18.11
-host m2  aluno@192.168.18.12
-host m3  aluno@lab-pc3.local  ip=192.168.18.13  sps=2  clients=10
-host m4  aluno@192.168.18.14  sp_ports=5201,5202,5203
+host m1  user@192.168.18.11
+host m2  user@192.168.18.12
+host m3  user@lab-pc3.local  ip=192.168.18.13  sps=2  clients=10
+host m4  user@192.168.18.14  sp_ports=5201,5202,5203
 ```
 
-Os nomes são globais (`SP1`…`SPn`, `C1`…`Cm`). As portas vêm do arquivo: pela base,
-por `sp_ports=` ou por linhas `node` avulsas. O roster dos Super Peers e o `.conf` de
-cada cliente são **gerados** em `tests/cluster/out/stage/<host>/` e enviados às
-máquinas; ninguém edita esses arquivos. Detalhes de cada diretiva estão em
+Names are global (`SP1`…`SPn`, `C1`…`Cm`). Ports come from the file: from the base,
+from `sp_ports=` or from standalone `node` lines. The Super Peer roster and each client's
+`.conf` are **generated** in `tests/cluster/out/stage/<host>/` and sent to the
+machines; nobody edits those files. Details of each directive are in
 `cluster.conf.example`.
 
-Limites que o `check` e a leitura do arquivo impõem:
+Limits enforced by `check` and by the file parser:
 
-- As portas dos Super Peers são únicas no cluster inteiro, mesmo em máquinas
-  diferentes: o roster identifica o nó só pela porta (`node_roster_load`).
-- No máximo 64 Super Peers (o parser de roster), ou seja, cerca de 21 máquinas com 3.
-- A coluna `ip` do roster é o IP que as outras máquinas usam. Defina `ip=` quando o nome
-  do alvo ssh não resolve para ele.
+- Super Peer ports are unique across the whole cluster, even on different machines:
+  the roster identifies the node by port only (`node_roster_load`).
+- At most 64 Super Peers (the roster parser limit), i.e. about 21 machines with 3 each.
+- The roster's `ip` column is the IP the other machines use. Set `ip=` when the ssh
+  target name does not resolve to it.
 
-## Comandos
+## Commands
 
-| Comando | Efeito |
+| Command | Effect |
 | --- | --- |
-| `list`, `check`, `net` | Topologia, diagnóstico das máquinas e alcance TCP até cada Super Peer |
-| `sync`, `build`, `fixtures`, `deploy` | Código, compilação e arquivos de teste nas máquinas |
-| `up [--clients] [--keep]` | Zera o estado, sobe os Super Peers (e os clientes) |
-| `down` | Fecha clientes e Super Peers, para os espelhos de log |
-| `status [--clients]` | Estado de cada processo |
-| `kill`, `stop`, `start`, `restart <nome>` | Injeção de falha e volta (`kill` é `kill -9`) |
-| `client start\|stop\|status` | Sobe e fecha clientes persistentes |
-| `client do <nome> <comando...>` | Envia, espera o `[done]` e mostra a saída |
-| `client send <nome> <comando...>` / `client wait <nome> <N>` | Envio sem esperar e espera pelo comando `N` |
-| `client batch <nome> <arquivo>` | Manda um arquivo de comandos |
-| `client attach <nome>` | Digita direto na sessão do cliente |
-| `console` | Laço interativo |
-| `watch [cenário\|--console]` | Painéis em tmux |
-| `run <cenário>` | Executa `scenarios/<cenário>.sh` |
-| `exec <host> <cmd...>`, `logs <nome>`, `clean [--data]` | Depuração e limpeza |
-| `overview`, `members`, `chord`, `coordinator`, `state`, `metadata`, `lookup`, `events` | Inspeção dos Super Peers (abaixo) |
+| `list`, `check`, `net` | Topology, machine diagnostics and TCP reachability to each Super Peer |
+| `sync`, `build`, `fixtures`, `deploy` | Code, build and test files on the machines |
+| `up [--clients] [--keep]` | Resets the state, starts the Super Peers (and the clients) |
+| `down` | Closes clients and Super Peers, stops the log mirrors |
+| `status [--clients]` | State of each process |
+| `kill`, `stop`, `start`, `restart <name>` | Fault injection and recovery (`kill` is `kill -9`) |
+| `client start\|stop\|status` | Starts and closes persistent clients |
+| `client do <name> <command...>` | Sends, waits for `[done]` and shows the output |
+| `client send <name> <command...>` / `client wait <name> <N>` | Send without waiting, and wait for command `N` |
+| `client batch <name> <file>` | Sends a file of commands |
+| `client attach <name>` | Types directly into the client session |
+| `console` | Interactive loop |
+| `watch [scenario\|--console]` | tmux panes |
+| `run <scenario>` | Runs `scenarios/<scenario>.sh` |
+| `exec <host> <cmd...>`, `logs <name>`, `clean [--data]` | Debugging and cleanup |
+| `overview`, `members`, `chord`, `coordinator`, `state`, `metadata`, `lookup`, `events` | Super Peer inspection (below) |
 
-## Inspeção dos Super Peers
+## Super Peer inspection
 
-Estes comandos mostram o estado interno dos Super Peers. Nenhum mexe no código dos nós:
-leem os logs espelhados em `tests/cluster/logs` e, no caso de `state` e `lookup`, consultam
-o Super Peer ao vivo (`GET_STATE` e `LOOKUP`). Os nomes de Super Peer são opcionais; sem
-eles, valem todos.
+These commands show the internal state of the Super Peers. None of them touches the node code:
+they read the mirrored logs in `tests/cluster/logs` and, for `state` and `lookup`, query
+the live Super Peer (`GET_STATE` and `LOOKUP`). Super Peer names are optional; without
+them, all apply.
 
-| Comando | O que mostra | Fonte |
+| Command | What it shows | Source |
 | --- | --- | --- |
-| `overview [SP...]` | Uma linha por Super Peer: processo vivo ou não, NodeID, sucessor, coordenador, último `LogIndex` e membros ALIVE/SUSPECT/FAILED | logs e ssh |
-| `members [SP...]` | Matriz observador x membro com o que a tabela de cada Super Peer diz de cada um | logs |
-| `chord [SP...] [--fingers]` | Anel por NodeID, sucessor que cada nó reporta contra o esperado (`ok` ou `DIVERGE`) e, com `--fingers`, a finger table em faixas | logs |
-| `coordinator [SP...]` | Quem cada Super Peer reconhece como coordenador, quantas eleições viu e se todos concordam | logs |
-| `state [SP...] [--files]` | `LogIndex`, objetos e métricas do cache LFU de cada Super Peer, com aviso de divergência. `--files` traz a matriz arquivo x versão | ao vivo |
-| `metadata [filtro]` | Arquivo, tamanho, ObjectID e chunks, e em que logs o registro apareceu | logs |
-| `lookup <nome\|object-id> [SP]` | Caminho Chord até o dono do objeto, com os nomes dos Super Peers. Pelo nome, o ObjectID sai dos logs de metadados | ao vivo |
-| `events <SP> [cat] [N]` | Últimos N eventos. `cat`: `membership`, `election`, `chord`, `2pc`, `ist`, `lfu`, `log`, `metadata`, `all` ou uma regex. Sem `cat`, esconde HEARTBEAT, GOSSIP, PING e finger | logs |
+| `overview [SP...]` | One line per Super Peer: process alive or not, NodeID, successor, coordinator, last `LogIndex` and ALIVE/SUSPECT/FAILED members | logs and ssh |
+| `members [SP...]` | Observer x member matrix with what each Super Peer's table says about each one | logs |
+| `chord [SP...] [--fingers]` | Ring by NodeID, the successor each node reports against the expected one (`ok` or `DIVERGES`) and, with `--fingers`, the finger table in ranges | logs |
+| `coordinator [SP...]` | Who each Super Peer recognizes as coordinator, how many elections it saw and whether they all agree | logs |
+| `state [SP...] [--files]` | `LogIndex`, objects and LFU cache metrics of each Super Peer, with a divergence warning. `--files` adds the file x version matrix | live |
+| `metadata [filter]` | File, size, ObjectID and chunks, and in which logs the record appeared | logs |
+| `lookup <name\|object-id> [SP]` | Chord path to the object's owner, with the Super Peer names. By name, the ObjectID comes from the metadata logs | live |
+| `events <SP> [cat] [N]` | Last N events. `cat`: `membership`, `election`, `chord`, `2pc`, `ist`, `lfu`, `log`, `metadata`, `all` or a regex. Without `cat`, hides HEARTBEAT, GOSSIP, PING and finger | logs |
 
 ```text
 tests/cluster/cluster.sh overview
 tests/cluster/cluster.sh state --files
 tests/cluster/cluster.sh chord --fingers SP1
 tests/cluster/cluster.sh events SP3 election
-tests/cluster/cluster.sh lookup documento_a.pdf SP2
+tests/cluster/cluster.sh lookup document_a.pdf SP2
 ```
 
-Limites do que o Super Peer registra hoje:
+Limits of what the Super Peer logs today:
 
-- **Membership.** A tabela de membros só vai para o log na partida e a cada `JOIN`
-  tratado, então só o Super Peer de bootstrap mostra a tabela completa. Depois da partida,
-  `members` acompanha as transições `SUSPECT` e `FAILED`, não as atualizações por gossip.
-  `-` na matriz quer dizer que aquele nó nunca imprimiu o membro.
-- **Chord.** O predecessor não é registrado. O sucessor e a finger table são os últimos
-  valores impressos; as entradas que nunca mudaram não aparecem.
-- **Chunks e réplicas.** Ficam no `peer`, não no Super Peer. `metadata` mostra só o que o
-  Super Peer registrou no momento do `UPLOAD`.
+- **Membership.** The member table only goes to the log at startup and on each handled
+  `JOIN`, so only the bootstrap Super Peer shows the full table. After startup,
+  `members` tracks `SUSPECT` and `FAILED` transitions, not gossip updates.
+  `-` in the matrix means that node never printed the member.
+- **Chord.** The predecessor is not logged. The successor and the finger table are the last
+  values printed; entries that never changed do not appear.
+- **Chunks and replicas.** They live in the `peer`, not in the Super Peer. `metadata` shows
+  only what the Super Peer recorded at `UPLOAD` time.
 
-## Comandos do cliente
+## Client commands
 
-Os mesmos em modo interativo (`bin/client --interactive`), em lote
-(`bin/client --batch arquivo`, `-` lê da stdin; `--keep-going` não para no primeiro
-erro) e nos arquivos de `batch/`:
+The same ones in interactive mode (`bin/client --interactive`), in batch mode
+(`bin/client --batch file`, `-` reads from stdin; `--keep-going` does not stop at the first
+error) and in the files under `batch/`:
 
 ```text
-upload <arquivo>            download <nome> <saída>
-lookup <nome|object-id>     put <nome> <valor...>
-state [host porta]          ping|join|leave [host porta]
-sleep <segundos>            help | quit
+upload <file>                download <name> <output>
+lookup <name|object-id>     put <name> <value...>
+state [host port]           ping|join|leave [host port]
+sleep <seconds>             help | quit
 ```
 
-Linhas em branco e iniciadas por `#` são ignoradas; aspas duplas agrupam um argumento
-com espaços. A sessão tem um NodeID só e escreve estes marcadores na saída:
+Blank lines and lines starting with `#` are ignored; double quotes group an argument
+with spaces. The session has a single NodeID and writes these markers to its output:
 
 ```text
-[ready]            sessão pronta
-[done N rc=R]      fim do comando N com código R (é o que o harness espera)
-[bye]              sessão fechada
+[ready]            session ready
+[done N rc=R]      end of command N with code R (this is what the harness waits for)
+[bye]              session closed
 ```
 
-Cada cliente roda dentro de `run/<nome>/` na máquina dele, então os arquivos de teste
-ficam em `../files/` (por exemplo `upload ../files/documento_a.pdf`).
+Each client runs inside `run/<name>/` on its machine, so the test files are in
+`../files/` (for example `upload ../files/document_a.pdf`).
 
 ## Console
 
 ```text
-cluster> C1 upload ../files/documento_a.pdf     # envia a C1 e mostra a saída e o rc
-cluster> C1,C5 state                            # vários clientes de uma vez
-cluster> @SP2 kill                              # kill -9 do Super Peer SP2 (também stop, start)
+cluster> C1 upload ../files/document_a.pdf     # sends to C1 and shows the output and rc
+cluster> C1,C5 state                            # several clients at once
+cluster> @SP2 kill                              # kill -9 of Super Peer SP2 (also stop, start)
 cluster> status
 ```
 
-Qualquer comando do `cluster.sh` vale no console. Ctrl-D sai sem derrubar o cluster.
+Any `cluster.sh` command works in the console. Ctrl-D exits without bringing the cluster down.
 
-## Cenários
+## Scenarios
 
-| Cenário | O que faz |
+| Scenario | What it does |
 | --- | --- |
-| `smoke` | Sobe tudo, um upload, um download em outra máquina e confere o `LogIndex` |
-| `final` | Roteiro do CP6, uma fase por item da lista do professor (abaixo) |
-| `carga` | Todos os clientes ao mesmo tempo: cada um envia um arquivo e baixa o do seguinte. `WAVE=<n>` limita quantos agem por vez |
-| `professor` | Encaixe para o conjunto de testes do professor |
+| `smoke` | Starts everything, one upload, one download on another machine and checks the `LogIndex` |
+| `final` | Full script, one phase per specification requirement (below) |
+| `load` | All clients at once: each uploads a file and downloads the next one's. `WAVE=<n>` limits how many act at a time |
 
-Fases do `final`: Bully e Chord no boot, SMR e 2PC (uploads A, B, C), lookup pelo
-ObjectID, Gossip e detecção (`kill -9`), 2PC com um participante fora (D, E), IST na
-volta, cache LFU, download com `sha256` conferido em duas máquinas, chunks e compressão
-(arquivo de 9 MiB) e réplica (derruba o dono de A e baixa de novo).
+Phases of `final`: Bully and Chord at boot, SMR and 2PC (uploads A, B, C), lookup by
+ObjectID, Gossip and detection (`kill -9`), 2PC with a participant down (D, E), IST on
+return, LFU cache, download with `sha256` checked on two machines, chunks and compression
+(9 MiB file) and replica (takes down A's owner and downloads again).
 
-Ao terminar, `run.sh` grava `tests/cluster/out/relatorio.md` (fases, métricas de tempo e
-caminho dos logs) e derruba o cluster. `CLUSTER_KEEP=1` deixa tudo de pé.
+When it finishes, `run.sh` writes `tests/cluster/out/report.md` (phases, timing metrics and
+log paths) and brings the cluster down. `CLUSTER_KEEP=1` leaves everything running.
 
 ## Logs
 
-Cada processo remoto escreve em `run/<nome>/proc.log`. Um espelho por máquina lê todos
-esses logs (`ssh tail -F`), carimba cada linha com **o relógio da máquina do operador**
-(a spec assume relógios independentes) e grava em `tests/cluster/logs/<nome>.<vida>.log`.
-`<nome>.log` aponta para a vida mais recente, e uma nova vida começa quando o processo é
-reiniciado (é o `sp5102-rejoin.log` do harness antigo).
+Each remote process writes to `run/<name>/proc.log`. One mirror per machine reads all
+those logs (`ssh tail -F`), stamps each line with **the operator machine's clock**
+(the spec assumes independent clocks) and writes it to `tests/cluster/logs/<name>.<life>.log`.
+`<name>.log` points to the most recent life, and a new life starts when the process is
+restarted.
 
-## Observações
+## Notes
 
-- O `ssh` da máquina remota pode imprimir lixo antes do comando (`.bashrc`, `motd`). O
-  harness descarta tudo até um marcador, então isso não atrapalha.
-- Um `upload` feito depois de um `kill -9` e antes da detecção da falha (cerca de 15 s) pode ser
-  recusado pelo 2PC. Os cenários esperam o `SUSPECT`/`FAILED` antes de enviar.
-- Para ensaiar sem rede, use `host m1 local`: roda no próprio checkout, sem ssh.
+- The remote machine's `ssh` may print noise before the command (`.bashrc`, `motd`). The
+  harness discards everything up to a marker, so this is harmless.
+- An `upload` made after a `kill -9` and before the failure is detected (about 15 s) may be
+  rejected by 2PC. The scenarios wait for `SUSPECT`/`FAILED` before uploading.
+- To rehearse without a network, use `host m1 local`: it runs in the same checkout, without ssh.
 
 ## TUI (Textual)
 
-`tests/cluster/tui/run.sh` abre uma interface de terminal sobre o `cluster.sh` (na primeira
-execução cria `tui/.venv` e instala o `textual`; precisa de rede). `F1` e `F2` alternam as visões:
+`tests/cluster/tui/run.sh` opens a terminal interface on top of `cluster.sh` (on first
+run it creates `tui/.venv` and installs `textual`; network access required). `F1` and `F2` switch views:
 
-- **Cliente (F1)**: aplicação BitTorrent tradicional. Escolhe-se um cliente (`C1`…) e há
-  upload (seletor dos arquivos de `out/files`), download, busca, guardar valor, ping/join/leave,
-  tabela de transferências, saída do comando, linha de comando livre e métricas do nó
-  (`state`, com atualização automática opcional).
-- **Gerenciamento (F2)**: aba Configuração (edita padrões, máquinas e avulsos do `cluster.conf`;
-  "Salvar" valida com o `cluster.sh list`, guarda `cluster.conf.bak` e só então grava; subir ou
-  fazer deploy com alterações não salvas é bloqueado), abas Cluster (subir/derrubar, deploy, check, net, kill/stop/start/restart),
-  Métricas (overview, membership, Chord, coordenador, LFU, metadata, lookup, eventos),
-  Testes (executa `scenarios/*.sh` e mostra o relatório), Comandos (shell em qualquer máquina
-  via `exec`) e Logs (acompanha o log espelhado de um processo).
+- **Client (F1)**: a traditional BitTorrent application. Pick a client (`C1`…) and use
+  upload (file picker over `out/files`), download, lookup, store value, ping/join/leave,
+  the transfers table, command output, a free command line and node metrics
+  (`state`, with optional auto-refresh).
+- **Management (F2)**: Configuration tab (edits the defaults, machines and standalone entries of `cluster.conf`;
+  "Save" validates with `cluster.sh list`, keeps `cluster.conf.bak` and only then writes; starting or
+  deploying with unsaved changes is blocked), Cluster tab (start/stop, deploy, check, net, kill/stop/start/restart),
+  Metrics (overview, membership, Chord, coordinator, LFU, metadata, lookup, events),
+  Tests (runs `scenarios/*.sh` and shows the report), Commands (shell on any machine
+  via `exec`) and Logs (follows a process's mirrored log).
 
-Para apontar para outro script (testes), use `CLUSTER_SH=/caminho/cluster.sh`.
+To point at another script (for tests), use `CLUSTER_SH=/path/cluster.sh`.

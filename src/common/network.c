@@ -1,9 +1,9 @@
 #define _GNU_SOURCE
 /*
- * network.c — camada de sockets IPv4/TCP e I/O de stream.
- * Encapsula socket/bind/listen/accept/connect/send/recv para que o resto do
- * sistema não os chame direto. send_all/recv_all garantem transferência
- * completa; o framing de mensagem fica em protocol.c.
+ * network.c — IPv4/TCP socket layer and stream I/O.
+ * Wraps socket/bind/listen/accept/connect/send/recv so the rest of the
+ * system does not call them directly. send_all/recv_all guarantee complete
+ * transfers; message framing lives in protocol.c.
  */
 #include<errno.h>
 #include<fcntl.h>
@@ -18,7 +18,7 @@
 
 
 
-/* Cria socket, aplica SO_REUSEADDR, faz bind em INADDR_ANY e entra em listen. */
+/* Creates a socket, sets SO_REUSEADDR, binds to INADDR_ANY and starts listening. */
 int net_listen(uint16_t port){
 	int net_fd;
 	struct sockaddr_in address;
@@ -35,7 +35,7 @@ int net_listen(uint16_t port){
 		return -1;
 	}
 
-	/* Escuta em todas as interfaces; o ip do .conf so entra no NodeID. */
+	/* Listens on all interfaces; the .conf ip only goes into the NodeID. */
 	address.sin_family = AF_INET;
 	address.sin_addr.s_addr = htonl(INADDR_ANY);
 	address.sin_port = htons(port);
@@ -59,7 +59,7 @@ int net_listen(uint16_t port){
 
 
 
-/* Cria socket e conecta a host_addr (IPv4 decimal com pontos) na porta dada. */
+/* Creates a socket and connects to host_addr (dotted-decimal IPv4) on the given port. */
 int net_connect(const char* host_addr, uint16_t port){
 	int net_fd;
 	struct sockaddr_in address;
@@ -90,7 +90,7 @@ int net_connect(const char* host_addr, uint16_t port){
 	return net_fd;
 }
 
-/* Como net_connect, mas desiste do connect depois de timeout_ms. */
+/* Like net_connect, but gives up on connect after timeout_ms. */
 int net_connect_timeout(const char* host_addr, uint16_t port, int timeout_ms){
 	int net_fd;
 	int flags;
@@ -117,7 +117,7 @@ int net_connect_timeout(const char* host_addr, uint16_t port, int timeout_ms){
 		return -1;
 	}
 
-	/* connect não bloqueante: o poll abaixo impõe o prazo. */
+	/* non-blocking connect: the poll below enforces the deadline. */
 	flags = fcntl(net_fd, F_GETFL, 0);
 	if(flags < 0 || fcntl(net_fd, F_SETFL, flags | O_NONBLOCK) < 0){
 		perror("net_connect_timeout:fcntl");
@@ -139,7 +139,7 @@ int net_connect_timeout(const char* host_addr, uint16_t port, int timeout_ms){
 		}while(rc < 0 && errno == EINTR);
 		if(rc <= 0){
 			if(rc == 0)
-				fprintf(stderr, "net_connect_timeout:connect: tempo esgotado (%d ms)\n", timeout_ms);
+				fprintf(stderr, "net_connect_timeout:connect: timed out (%d ms)\n", timeout_ms);
 			else
 				perror("net_connect_timeout:poll");
 			close(net_fd);
@@ -161,7 +161,7 @@ int net_connect_timeout(const char* host_addr, uint16_t port, int timeout_ms){
 	return net_fd;
 }
 
-/* Prazo de send e recv num socket já conectado. 0 tira o prazo. */
+/* Timeout for send and recv on a connected socket. 0 removes the timeout. */
 int net_set_timeout(int fd, int timeout_ms){
 	struct timeval tv;
 
@@ -177,7 +177,7 @@ int net_set_timeout(int fd, int timeout_ms){
 	return 0;
 }
 
-/* Aceita uma conexao pendente; devolve o endereco do remoto em out_addr. */
+/* Accepts a pending connection; returns the remote address in out_addr. */
 int net_accept(int listen_fd, struct sockaddr_in* out_addr){
 	socklen_t addrlen = sizeof(*out_addr);
 	int out_fd;
@@ -197,16 +197,16 @@ int net_close(int fd){
 }
 
 
-/* Envia buf_size bytes por completo, repetindo send ate esvaziar o buffer. */
+/* Sends all buf_size bytes, repeating send until the buffer is drained. */
 int send_all(int fd, const uint8_t* buffer, uint32_t buf_size){
 	uint32_t remaining = buf_size;
 	ssize_t sent;
 	const uint8_t* ptr = buffer;
 
-	/* send pode enviar menos que o pedido: avanca o ponteiro e insiste. */
+	/* send may write less than requested: advance the pointer and retry. */
 	while(remaining > 0){
 
-		/* MSG_NOSIGNAL: peer fechado devolve EPIPE em vez de matar o processo com SIGPIPE. */
+		/* MSG_NOSIGNAL: a closed peer returns EPIPE instead of killing the process with SIGPIPE. */
 		if((sent = send(fd, ptr, remaining, MSG_NOSIGNAL))<0){
 			if(errno == EINTR)
 				continue;
@@ -220,7 +220,7 @@ int send_all(int fd, const uint8_t* buffer, uint32_t buf_size){
 	return NET_OK;
 }
 
-/* Recebe exatamente buf_size bytes; distingue EOF (NET_CLOSED) de erro. */
+/* Receives exactly buf_size bytes; distinguishes EOF (NET_CLOSED) from errors. */
 int recv_all(int fd, uint8_t* buffer, uint32_t buf_size){
 	uint32_t remaining = buf_size;
 	ssize_t received;
@@ -229,7 +229,7 @@ int recv_all(int fd, uint8_t* buffer, uint32_t buf_size){
 	while(remaining > 0){
 
 		if((received = recv(fd, ptr, remaining, 0))<=0){
-			if(received == 0) return NET_CLOSED; /* remoto fechou a conexao */
+			if(received == 0) return NET_CLOSED; /* remote closed the connection */
 			if(errno == EINTR)
 				continue;
 			perror("recv_all:received");

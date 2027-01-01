@@ -16,13 +16,13 @@
 
 
 /*
- * protocol.c — header padrao, serializacao (pack/unpack), CRC32 e framing.
- * Tudo no fio vai em big-endian; o CRC32 (zlib) cobre apenas o payload.
- * Uma mensagem = HEADER_SIZE bytes de header + pl_size bytes de payload.
+ * protocol.c — standard header, serialization (pack/unpack), CRC32 and framing.
+ * Everything on the wire is big-endian; the CRC32 (zlib) covers only the payload.
+ * One message = HEADER_SIZE header bytes + pl_size payload bytes.
  */
 
 
-/* ntohll portavel: converte uint64 de network para host byte order. */
+/* portable ntohll: converts uint64 from network to host byte order. */
 static uint64_t my_ntohll(uint64_t val) {
     #if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
         return val;
@@ -35,7 +35,7 @@ static uint64_t my_ntohll(uint64_t val) {
 
 
 
-/* Tamanho fixo do payload, em bytes. -1 = layout ainda indefinido. */
+/* Fixed payload size in bytes. -1 = layout not defined yet. */
 static const int32_t payload_sizes[MSG_TYPE_MAX] = {
 	[JOIN] = 39,
 	[PING] = 0,
@@ -67,7 +67,7 @@ static const int32_t payload_sizes[MSG_TYPE_MAX] = {
 	[PUT] = -1,
 };
 
-/* Tamanho do payload de um tipo, ou -1 se fora de faixa ou ainda sem layout. */
+/* Payload size of a type, or -1 if out of range or without a layout yet. */
 int32_t payload_size_for(uint16_t t) {
     if (t >= MSG_TYPE_MAX) return -1;
     return payload_sizes[t];
@@ -96,7 +96,7 @@ static const char *const type_names[MSG_TYPE_MAX] = {
     [PUT] = "PUT",
 };
 
-/* STORE/LOOKUP/DOWNLOAD_* e LOG_APPEND carregam bytes crus e podem passar do teto de controle. */
+/* STORE/LOOKUP/DOWNLOAD_* e LOG_APPEND carry raw bytes and may exceed the control ceiling. */
 static int payload_is_data(uint16_t t) {
 	return t == STORE || t == LOOKUP || t == DOWNLOAD_REQ || t == DOWNLOAD_REP ||
 	       t == LOG_APPEND || t == PREPARE || t == STATE_TRANSFER;
@@ -121,9 +121,9 @@ const char *message_type_name(uint16_t t) {
 }
 
 
-/* ===== PACK e UNPACK ===== */
+/* ===== PACK and UNPACK ===== */
 
-/* Serializa join_t no buffer (32B node_id + 4B ipv4 + 2B port + 1B tipo = 39B). */
+/* Serializes join_t into the buffer (32B node_id + 4B ipv4 + 2B port + 1B type = 39B). */
 int pack_join(const join_t* in_st, uint8_t* out_msg){
 	uint8_t* pt = out_msg;
 	if (!in_st || !out_msg)
@@ -135,7 +135,7 @@ int pack_join(const join_t* in_st, uint8_t* out_msg){
 	memcpy(pt, in_st->node_id, sizeof(uint8_t)*32);
 	pt += sizeof(uint8_t)*32;
 
-	/* ipv4 ja vem em network byte order da config; nao reconverter. */
+	/* ipv4 already comes in network byte order from the config; do not convert again. */
 	//temp_32 = htonl(in_st->ipv4);
 	temp_32 = in_st->ipv4;
 	memcpy(pt, &temp_32, sizeof(uint32_t));
@@ -151,7 +151,7 @@ int pack_join(const join_t* in_st, uint8_t* out_msg){
 }
 
 
-/* Le join_t do buffer recebido (inverso de pack_join). */
+/* Reads join_t from the received buffer (inverse of pack_join). */
 int unpack_join(join_t* out_st, const uint8_t* in_msg){
 	const uint8_t* pt = in_msg;
 	if (!out_st || !in_msg)
@@ -177,7 +177,7 @@ int unpack_join(join_t* out_st, const uint8_t* in_msg){
 	return 0;
 }
 
-/* Serializa ack_t (32B node_id). */
+/* Serializes ack_t (32B node_id). */
 int pack_ack(const ack_t* in_st, uint8_t* out_msg){
 	uint8_t* pt = out_msg;
 	if (!in_st || !out_msg)
@@ -189,7 +189,7 @@ int pack_ack(const ack_t* in_st, uint8_t* out_msg){
 	return 0;
 }
 
-/* Le ack_t (32B node_id). */
+/* Reads ack_t (32B node_id). */
 int unpack_ack(ack_t* out_st, const uint8_t* in_msg){
 	const uint8_t* pt = in_msg;
 	if (!out_st || !in_msg)
@@ -202,7 +202,7 @@ int unpack_ack(ack_t* out_st, const uint8_t* in_msg){
 }
 
 
-/* Serializa error_t (4B code big-endian + 64B reason = 68B). */
+/* Serializes error_t (4B code big-endian + 64B reason = 68B). */
 int pack_error(const error_t* in_st, uint8_t* out_msg){
 	uint8_t* pt = out_msg;
 	if (!in_st || !out_msg)
@@ -217,7 +217,7 @@ int pack_error(const error_t* in_st, uint8_t* out_msg){
 	return 0;
 }
 
-/* Le error_t (inverso de pack_error). */
+/* Reads error_t (inverse of pack_error). */
 int unpack_error(error_t* out_st, const uint8_t* in_msg){
 	const uint8_t* pt = in_msg;
 	if (!out_st || !in_msg)
@@ -233,7 +233,7 @@ int unpack_error(error_t* out_st, const uint8_t* in_msg){
 	return 0;
 }
 
-/* Serializa leave_t (32B node_id). */
+/* Serializes leave_t (32B node_id). */
 int pack_leave(const leave_t* in_st, uint8_t* out_msg){
 	if (!in_st || !out_msg)
 		return -1;
@@ -241,7 +241,7 @@ int pack_leave(const leave_t* in_st, uint8_t* out_msg){
 	return 0;
 }
 
-/* Le leave_t (32B node_id). */
+/* Reads leave_t (32B node_id). */
 int unpack_leave(leave_t* out_st, const uint8_t* in_msg){
 	if (!out_st || !in_msg)
 		return -1;
@@ -249,7 +249,7 @@ int unpack_leave(leave_t* out_st, const uint8_t* in_msg){
 	return 0;
 }
 
-/* ObjectID zerado nao identifica arquivo. */
+/* An all-zero ObjectID does not identify a file. */
 int metadata_id_is_zero(const uint8_t id[METADATA_OBJECT_ID_SIZE]) {
 	size_t i;
 
@@ -260,7 +260,7 @@ int metadata_id_is_zero(const uint8_t id[METADATA_OBJECT_ID_SIZE]) {
 	return 1;
 }
 
-/* Nome logico: nao vazio e com NUL dentro dos 256 bytes do campo. */
+/* Logical name: non-empty and NUL-terminated within the 256-byte field. */
 int metadata_name_ok(const char *filename) {
 	size_t i;
 
@@ -273,7 +273,7 @@ int metadata_name_ok(const char *filename) {
 	return 0;
 }
 
-/* Prefixo fixo mais a cauda de hashes. 0 se passar de METADATA_PAYLOAD_MAX. */
+/* Fixed prefix plus the hash tail. 0 if it exceeds METADATA_PAYLOAD_MAX. */
 size_t metadata_wire_size(uint32_t chunk_count) {
 	size_t tail;
 
@@ -283,14 +283,14 @@ size_t metadata_wire_size(uint32_t chunk_count) {
 	return (size_t)METADATA_WIRE_PREFIX + tail;
 }
 
-/* Zera o registro. O bloco de hashes, se houver, continua com quem chama. */
+/* Zeroes the record. The hash block, if any, stays with the caller. */
 void metadata_init(file_metadata_t *meta) {
 	if (!meta)
 		return;
 	memset(meta, 0, sizeof *meta);
 }
 
-/* Libera a cauda de hashes e zera o registro. */
+/* Frees the hash tail and zeroes the record. */
 void metadata_release(file_metadata_t *meta) {
 	if (!meta)
 		return;
@@ -299,8 +299,8 @@ void metadata_release(file_metadata_t *meta) {
 }
 
 /*
- * Prefixo de METADATA_WIRE_PREFIX bytes e, em seguida, chunk_count hashes
- * crus de 32 bytes. O ponteiro chunk_hashes nao vai para o fio.
+ * METADATA_WIRE_PREFIX-byte prefix followed by chunk_count raw 32-byte
+ * hashes. The chunk_hashes pointer is not sent on the wire.
  */
 ssize_t metadata_pack(const file_metadata_t *meta, uint8_t *out, size_t out_cap) {
 	uint64_t temp_64;
@@ -339,7 +339,7 @@ ssize_t metadata_pack(const file_metadata_t *meta, uint8_t *out, size_t out_cap)
 	memcpy(pt, meta->owner.bytes, NODE_ID_SIZE);
 	pt += NODE_ID_SIZE;
 
-	/* Cada hash e um digest cru; nao ha endianness dentro do SHA-256. */
+	/* Each hash is a raw digest; there is no endianness inside SHA-256. */
 	if (meta->chunk_count > 0) {
 		const size_t tail = (size_t)meta->chunk_count * METADATA_CHUNK_HASH_SIZE;
 		memcpy(pt, meta->chunk_hashes, tail);
@@ -348,8 +348,8 @@ ssize_t metadata_pack(const file_metadata_t *meta, uint8_t *out, size_t out_cap)
 }
 
 /*
- * Inverso de metadata_pack. A cauda so e alocada depois de validar o
- * prefixo; falha devolve 0 sem deixar bloco pendente e sem mexer em out.
+ * Inverse of metadata_pack. The tail is only allocated after the prefix is
+ * validated; failure returns 0 leaving no pending block and without touching out.
  */
 int metadata_unpack(file_metadata_t *out, const uint8_t *in, size_t in_len) {
 	file_metadata_t tmp;
@@ -402,7 +402,7 @@ int metadata_unpack(file_metadata_t *out, const uint8_t *in, size_t in_len) {
 	return 1;
 }
 
-/* SHA-256 do comando com o campo checksum zerado. O ponteiro de hashes e compartilhado. */
+/* SHA-256 of the command with the checksum field zeroed. The hash pointer is shared. */
 static int log_append_digest(const smr_entry_t *entry, uint8_t out[SMR_CHECKSUM_SIZE]) {
 	smr_entry_t tmp;
 	uint8_t *buf;
@@ -423,8 +423,8 @@ static int log_append_digest(const smr_entry_t *entry, uint8_t out[SMR_CHECKSUM_
 }
 
 /*
- * Prefixo LOG_APPEND_PREFIX e, se STORE/UPDATE, o metadata_pack em seguida.
- * O checksum vai como esta; quem sela zera o campo antes de chamar o digest.
+ * LOG_APPEND_PREFIX prefix and, for STORE/UPDATE, the metadata_pack after it.
+ * The checksum is sent as is; whoever seals the entry zeroes the field before calling the digest.
  */
 ssize_t log_append_pack(const smr_entry_t *entry, uint8_t *out, size_t out_cap) {
 	uint8_t *pt;
@@ -479,7 +479,7 @@ ssize_t log_append_pack(const smr_entry_t *entry, uint8_t *out, size_t out_cap) 
 	return (ssize_t)LOG_APPEND_PREFIX + (ssize_t)stored_len;
 }
 
-/* Inverso de log_append_pack. Checksum divergente libera o bloco e devolve 0. */
+/* Inverse of log_append_pack. A checksum mismatch frees the block and returns 0. */
 int log_append_unpack(smr_entry_t *out, const uint8_t *in, size_t in_len) {
 	smr_entry_t tmp;
 	const uint8_t *pt;
@@ -547,7 +547,7 @@ int log_append_unpack(smr_entry_t *out, const uint8_t *in, size_t in_len) {
 	return 1;
 }
 
-/* PUT do cliente: uint16 name_len, nome, uint32 value_len, valor. Big-endian. */
+/* Client PUT: uint16 name_len, name, uint32 value_len, value. Big-endian. */
 ssize_t put_request_pack(const char *name, const uint8_t *value, size_t value_len,
                          uint8_t *out, size_t out_cap) {
 	size_t name_len;
@@ -597,7 +597,7 @@ int put_request_unpack(char *name, size_t name_cap, const uint8_t **value, size_
 	return 1;
 }
 
-/* LOOKUP: filename em campo fixo de METADATA_FILENAME_MAX, resto zerado. */
+/* LOOKUP: filename in a fixed METADATA_FILENAME_MAX field, remainder zeroed. */
 ssize_t lookup_pack(const char *filename, uint8_t *out, size_t out_cap) {
 	size_t n;
 
@@ -747,11 +747,11 @@ int chord_lookup_path_unpack(chord_peer_t *nodes, unsigned cap, unsigned *count,
 	return 1;
 }
 
-_Static_assert(GOSSIP_ENTRY_WIRE_SIZE == 52u, "entrada de gossip");
+_Static_assert(GOSSIP_ENTRY_WIRE_SIZE == 52u, "gossip entry");
 _Static_assert(2u + GOSSIP_MAX_ENTRIES * GOSSIP_ENTRY_WIRE_SIZE <= MAX_CONTROL_PAYLOAD_SZ,
-               "gossip cabe no teto de controle");
+               "gossip fits in the control ceiling");
 
-/* Uma linha: id, ipv4 (já em network order), porta, tipo, estado, heartbeat, versão. */
+/* One row: id, ipv4 (already in network order), port, type, state, heartbeat, version. */
 static int gossip_entry_pack(const gossip_member_t *row, uint8_t *out) {
 	uint8_t *pt = out;
 	uint16_t port_be;
@@ -760,7 +760,7 @@ static int gossip_entry_pack(const gossip_member_t *row, uint8_t *out) {
 
 	if (!row || !out)
 		return -1;
-	/* 1 = SUPERPEER, 3 = MEMBER_REMOVED. O protocolo não inclui superpeer.h. */
+	/* 1 = SUPERPEER, 3 = MEMBER_REMOVED. The protocol does not include superpeer.h. */
 	if (row->node_type > 1 || row->state > 3)
 		return -1;
 	memcpy(pt, row->id, NODE_ID_SIZE);
@@ -851,7 +851,7 @@ int gossip_members_unpack(gossip_member_t *rows, unsigned cap, unsigned *count, 
 	return 1;
 }
 
-/* DOWNLOAD_REQ: 32 bytes de ObjectID + uint32 big-endian. */
+/* DOWNLOAD_REQ: 32-byte ObjectID + big-endian uint32. */
 ssize_t download_req_pack(const uint8_t object_id[METADATA_OBJECT_ID_SIZE], uint32_t chunk_index,
                           uint8_t *out, size_t out_cap) {
 	uint32_t temp_32;
@@ -879,7 +879,7 @@ int download_req_unpack(uint8_t object_id[METADATA_OBJECT_ID_SIZE], uint32_t *ch
 	return 1;
 }
 
-/* 0 se o bloco comprimido nao cabe no teto de dados. */
+/* 0 if the compressed block does not fit in the data ceiling. */
 size_t download_rep_wire_size(uint32_t comp_len) {
 	size_t total;
 
@@ -892,8 +892,8 @@ size_t download_rep_wire_size(uint32_t comp_len) {
 }
 
 /*
- * DOWNLOAD_REP: object_id, indice, tamanho original, tamanho comprimido
- * (uint32 big-endian) e, em seguida, os bytes LZ4.
+ * DOWNLOAD_REP: object_id, index, original size, compressed size
+ * (big-endian uint32) followed by the LZ4 bytes.
  */
 ssize_t download_rep_pack(const uint8_t object_id[METADATA_OBJECT_ID_SIZE], uint32_t chunk_index,
                           uint32_t original_len, const uint8_t *comp, uint32_t comp_len,
@@ -967,7 +967,7 @@ int download_rep_unpack(uint8_t object_id[METADATA_OBJECT_ID_SIZE], uint32_t *ch
 	return 1;
 }
 
-/* Le o header de 99 bytes do buffer, convertendo os campos de big-endian. */
+/* Reads the 99-byte header from the buffer, converting fields from big-endian. */
 int unpack_header(pl_header* out_st, const uint8_t* in_msg){
 	const uint8_t* pt = in_msg;
 	if (!out_st || !in_msg)
@@ -1002,7 +1002,7 @@ int unpack_header(pl_header* out_st, const uint8_t* in_msg){
 	return 0;
 }
 
-/* Serializa o header de 99 bytes no buffer, em big-endian. */
+/* Serializes the 99-byte header into the buffer, in big-endian. */
 int pack_header(const pl_header* in_st, uint8_t* out_st){
 	uint8_t* pt = out_st;
 	if (!in_st || !out_st)
@@ -1039,8 +1039,8 @@ int pack_header(const pl_header* in_st, uint8_t* out_st){
 }
 
 /*
- * Empacota o payload do tipo, calcula o CRC32 desses bytes e serializa o header
- * ja com o checksum. Nao envia.
+ * Packs the payload of the type, computes the CRC32 of those bytes and serializes
+ * the header with the checksum already set. Does not send.
  */
 ssize_t serialize_message(uint8_t *out_buf, size_t out_cap, const void *payload,
                           pl_header *hdr) {
@@ -1058,12 +1058,12 @@ ssize_t serialize_message(uint8_t *out_buf, size_t out_cap, const void *payload,
     payload_size = hdr->pl_size;
 
     if (message_type >= MSG_TYPE_MAX) {
-        fprintf(stderr, "serialize_message # tipo invalido: %u\n", message_type);
+        fprintf(stderr, "serialize_message # invalid type: %u\n", message_type);
         return -1;
     }
     if (payload_sizes[message_type] >= 0 &&
         payload_size != (uint32_t)payload_sizes[message_type]) {
-        fprintf(stderr, "serialize_message # tamanho invalido para %s\n",
+        fprintf(stderr, "serialize_message # invalid size for %s\n",
                 message_type_name(message_type));
         return -1;
     }
@@ -1086,7 +1086,7 @@ ssize_t serialize_message(uint8_t *out_buf, size_t out_cap, const void *payload,
 	case OK:
 	case ELECTION:
 	case COORDINATOR:
-        break;                      /* sem payload */
+        break;                      /* no payload */
     default:
         return -1;
     }
@@ -1095,7 +1095,7 @@ ssize_t serialize_message(uint8_t *out_buf, size_t out_cap, const void *payload,
 
     payload_bytes = payload_size;
 
-    /* Checksum cobre apenas o payload; o header ja empacotado o carrega. */
+    /* The checksum covers only the payload; the already-packed header carries it. */
     crc = crc32(0L, Z_NULL, 0);
     if (payload_bytes > 0)
         crc = crc32(crc, (const Bytef *)payload_area, payload_bytes);
@@ -1108,8 +1108,8 @@ ssize_t serialize_message(uint8_t *out_buf, size_t out_cap, const void *payload,
 }
 
 /*
- * Le o header, confere o CRC32 do payload e so entao faz o unpack do tipo.
- * CRC invalido devolve NET_CORRUPTED_MSG sem chamar unpack_*.
+ * Reads the header, checks the payload CRC32 and only then unpacks the type.
+ * An invalid CRC returns NET_CORRUPTED_MSG without calling unpack_*.
  */
 int deserialize_message(const uint8_t *in_buf, const size_t buf_len, pl_header *out_hdr,
                         void *out_payload) {
@@ -1130,12 +1130,12 @@ int deserialize_message(const uint8_t *in_buf, const size_t buf_len, pl_header *
     payload_size = out_hdr->pl_size;
 
     if (message_type >= MSG_TYPE_MAX) {
-        fprintf(stderr, "deserialize_message # tipo invalido: %u\n", message_type);
+        fprintf(stderr, "deserialize_message # invalid type: %u\n", message_type);
         return NET_ERROR;
     }
     if (payload_sizes[message_type] >= 0 &&
         payload_size != (uint32_t)payload_sizes[message_type]) {
-        fprintf(stderr, "deserialize_message # tamanho invalido para %s\n",
+        fprintf(stderr, "deserialize_message # invalid size for %s\n",
                 message_type_name(message_type));
         return NET_ERROR;
     }
@@ -1164,7 +1164,7 @@ int deserialize_message(const uint8_t *in_buf, const size_t buf_len, pl_header *
     case ELECTION:
     case OK:
     case COORDINATOR:
-        break;                      /* sem payload */
+        break;                      /* no payload */
     case STORE:
     case LOOKUP:
     case DOWNLOAD_REQ:
@@ -1182,7 +1182,7 @@ int deserialize_message(const uint8_t *in_buf, const size_t buf_len, pl_header *
     case GOSSIP:
     case GET_STATE:
     case PUT:
-        break;   /* payload cru; o handler desserializa */
+        break;   /* raw payload; the handler deserializes it */
     default:
         return NET_ERROR;
     }
@@ -1192,7 +1192,7 @@ int deserialize_message(const uint8_t *in_buf, const size_t buf_len, pl_header *
     return NET_OK;
 }
 
-/* Serializa com serialize_message e envia o resultado num unico send_all. */
+/* Serializes with serialize_message and sends the result in a single send_all. */
 int send_message(const int fd, uint8_t *out_msg_buffer, const size_t buf_size,
                  const void *msg_payload, pl_header *msg_header) {
     ssize_t n;
@@ -1205,12 +1205,12 @@ int send_message(const int fd, uint8_t *out_msg_buffer, const size_t buf_size,
 }
 
 /*
- * Le o header, valida versao/tipo/pl_size, le o payload, confere o CRC32 e
- * desserializa para struct_payload. Devolve msg_t com header, payload e status.
+ * Reads the header, validates version/type/pl_size, reads the payload, checks the CRC32 and
+ * deserializes into struct_payload. Returns a msg_t with header, payload and status.
  *
- * STORE/LOOKUP/DOWNLOAD_*, LOG_APPEND, PREPARE, SNAPSHOT, STATE_TRANSFER e
- * GOSSIP sao lidos por inteiro e devolvidos crus em in_msg_buffer.
- * COMMIT e ABORT tem 24 bytes.
+ * STORE/LOOKUP/DOWNLOAD_*, LOG_APPEND, PREPARE, SNAPSHOT, STATE_TRANSFER and
+ * GOSSIP are read whole and returned raw in in_msg_buffer.
+ * COMMIT and ABORT are 24 bytes.
  */
 msg_t recv_message(int fd, uint8_t *in_msg_buffer, size_t in_buf_size,
                    void *struct_payload, size_t struct_size){
@@ -1248,13 +1248,13 @@ msg_t recv_message(int fd, uint8_t *in_msg_buffer, size_t in_buf_size,
 		return (msg_t){{0}, NULL, NET_ERROR};
 	}
 	if (payload_size > 0 && (!in_msg_buffer || in_buf_size < payload_size)) {
-		fprintf(stderr, "recv_message # buffer curto");
+		fprintf(stderr, "recv_message # buffer too short");
 		return (msg_t){msg_header, NULL, NET_ERROR};
 	}
 
 	/*
-	 * Acima do teto de controle o frame nao cabe na pilha. O corpo vai direto
-	 * para o buffer do caller; o CRC e conferido aqui, sem deserialize_message.
+	 * Above the control ceiling the frame does not fit on the stack. The body goes straight
+	 * into the caller's buffer; the CRC is checked here, without deserialize_message.
 	 */
 	if (payload_size > MAX_CONTROL_PAYLOAD_SZ) {
 		if ((status = recv_all(fd, in_msg_buffer, payload_size)) != NET_OK)
@@ -1292,7 +1292,7 @@ msg_t recv_message(int fd, uint8_t *in_msg_buffer, size_t in_buf_size,
 	return (msg_t){msg_header, struct_payload, NET_OK};
 }
 
-/* Variante de send_message para um payload de bytes ja empacotados. */
+/* Variant of send_message for an already-packed byte payload. */
 int simple_send(int fd, uint8_t* out_msg_buffer, const uint8_t* payload, uint32_t str_size, pl_header* msg_header){
 
 	int status;
@@ -1308,11 +1308,11 @@ int simple_send(int fd, uint8_t* out_msg_buffer, const uint8_t* payload, uint32_
 	payload_size = msg_header->pl_size;
 
 	if(message_type >= MSG_TYPE_MAX){
-		fprintf(stderr, "simple_send # tipo invalido\n");
+		fprintf(stderr, "simple_send # invalid type\n");
 		return NET_ERROR;
 	}
 	if(payload_size > payload_ceiling(message_type) || str_size != payload_size){
-		fprintf(stderr, "simple_send # tamanho invalido\n");
+		fprintf(stderr, "simple_send # invalid size\n");
 		return NET_ERROR;
 	}
 	if (payload_size > 0 && !payload)
@@ -1336,7 +1336,7 @@ int simple_send(int fd, uint8_t* out_msg_buffer, const uint8_t* payload, uint32_
 	return NET_OK;
 }
 
-/* Variante de recv_message para um payload de bytes arbitrario. */
+/* Variant of recv_message for an arbitrary byte payload. */
 msg_t simple_recv(int fd, uint8_t* payload, uint32_t str_size){
 	uint8_t header_buffer[HEADER_SIZE];
 	pl_header msg_header;
@@ -1354,12 +1354,12 @@ msg_t simple_recv(int fd, uint8_t* payload, uint32_t str_size){
 	message_type = msg_header.msg_type;
 
 	if(message_type >= MSG_TYPE_MAX){
-		fprintf(stderr, "simple_recv # tipo invalido\n");
+		fprintf(stderr, "simple_recv # invalid type\n");
 		return (msg_t){{0}, NULL, NET_ERROR};
 	}
 
 	if(payload_size > payload_ceiling(message_type) || payload_size > str_size){
-		fprintf(stderr, "simple_recv # tamanho invalido\n");
+		fprintf(stderr, "simple_recv # invalid size\n");
 		return (msg_t){{0}, NULL, NET_ERROR};
 	}
 	if (payload_size > 0 && !payload)
@@ -1372,7 +1372,7 @@ msg_t simple_recv(int fd, uint8_t* payload, uint32_t str_size){
 	return (msg_t){msg_header, payload, NET_OK};
 }
 
-/* Monta um header de resposta: ecoa o TransactionID e troca src/dst. */
+/* Builds a reply header: echoes the TransactionID and swaps src/dst. */
 void fill_reply_header(pl_header *out, const pl_header *in, const node_id_t *self, uint16_t msg_type,
                        uint32_t pl_size) {
 	if (!out || !in || !self) {
@@ -1388,7 +1388,7 @@ void fill_reply_header(pl_header *out, const pl_header *in, const node_id_t *sel
 	out->pl_size = pl_size;
 }
 
-/* Monta um header de origem: gera TransactionID e deixa dst_node zerado. */
+/* Builds an originating header: generates a TransactionID and leaves dst_node zeroed. */
 static int fill_origin_header(pl_header *out, const node_id_t *self, uint16_t msg_type, uint32_t pl_size) {
 	node_uuid_t trsc;
 
@@ -1405,7 +1405,7 @@ static int fill_origin_header(pl_header *out, const node_id_t *self, uint16_t ms
 	return 1;
 }
 
-/* Atalho: envia LEAVE como mensagem de origem (TransactionID novo). */
+/* Shortcut: sends LEAVE as an originating message (new TransactionID). */
 int send_leave(int fd, const node_id_t *self, const leave_t *leave) {
 	uint8_t buf[HEADER_SIZE + 32];
 	pl_header hdr;
@@ -1426,7 +1426,7 @@ int send_leave(int fd, const node_id_t *self, const leave_t *leave) {
 	return send_message(fd, buf, sizeof buf, &body, &hdr);
 }
 
-/* Atalho: envia HEARTBEAT como mensagem de origem (TransactionID novo), sem payload. */
+/* Shortcut: sends HEARTBEAT as an originating message (new TransactionID), no payload. */
 int send_heartbeat(int fd, const node_id_t *self) {
 	uint8_t buf[HEADER_SIZE];
 	pl_header hdr;
@@ -1440,7 +1440,7 @@ int send_heartbeat(int fd, const node_id_t *self) {
 	return send_message(fd, buf, sizeof buf, NULL, &hdr);
 }
 
-/* Atalho: envia ELECTION como mensagem de origem (TransactionID novo), sem payload. */
+/* Shortcut: sends ELECTION as an originating message (new TransactionID), no payload. */
 int send_election(int fd, const node_id_t *self) {
 	uint8_t buf[HEADER_SIZE];
 	pl_header hdr;
@@ -1454,7 +1454,7 @@ int send_election(int fd, const node_id_t *self) {
 	return send_message(fd, buf, sizeof buf, NULL, &hdr);
 }
 
-/* Atalho: envia OK (resposta a um ELECTION de nó inferior), sem payload. */
+/* Shortcut: sends OK (reply to an ELECTION from a lower node), no payload. */
 int send_ok(int fd, const node_id_t *self) {
 	uint8_t buf[HEADER_SIZE];
 	pl_header hdr;
@@ -1468,7 +1468,7 @@ int send_ok(int fd, const node_id_t *self) {
 	return send_message(fd, buf, sizeof buf, NULL, &hdr);
 }
 
-/* Atalho: anuncia COORDINATOR (novo líder eleito) como mensagem de origem, sem payload. */
+/* Shortcut: announces COORDINATOR (newly elected leader) as an originating message, no payload. */
 int send_coordinator(int fd, const node_id_t *self) {
 	uint8_t buf[HEADER_SIZE];
 	pl_header hdr;
@@ -1482,7 +1482,7 @@ int send_coordinator(int fd, const node_id_t *self) {
 	return send_message(fd, buf, sizeof buf, NULL, &hdr);
 }
 
-/* Atalho: envia JOIN como mensagem de origem (TransactionID novo). */
+/* Shortcut: sends JOIN as an originating message (new TransactionID). */
 int send_join(int fd, const node_id_t *self, const join_t *join) {
 	uint8_t buf[HEADER_SIZE + 39];
 	pl_header hdr;
@@ -1499,7 +1499,7 @@ int send_join(int fd, const node_id_t *self, const join_t *join) {
 	return send_message(fd, buf, sizeof buf, &body, &hdr);
 }
 
-/* Atalho: responde ACK ecoando o TransactionID de req. */
+/* Shortcut: replies ACK echoing the TransactionID of req. */
 int send_ack(int fd, const pl_header *req, const node_id_t *self, const ack_t *ack) {
 	uint8_t buf[HEADER_SIZE + payload_sizes[ACK]];
 	pl_header hdr;
@@ -1511,7 +1511,7 @@ int send_ack(int fd, const pl_header *req, const node_id_t *self, const ack_t *a
 	return send_message(fd, buf, sizeof buf, ack, &hdr);
 }
 
-/* Atalho: responde ERROR (code + reason) ecoando o TransactionID de req. */
+/* Shortcut: replies ERROR (code + reason) echoing the TransactionID of req. */
 int send_error(int fd, const pl_header *req, const node_id_t *self, uint32_t code, const char *reason) {
 	uint8_t buf[HEADER_SIZE + payload_sizes[ERROR]];
 	pl_header hdr;

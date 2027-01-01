@@ -18,7 +18,7 @@ static pthread_mutex_t two_pc_mu = PTHREAD_MUTEX_INITIALIZER;
 #define DECISION_WIRE 24
 #define SNAPSHOT_REQ_LEN 9
 #define SNAPSHOT_REP_LEN 21
-/* Depois dos 21 bytes: fase (1), log_index (8) e transaction_id (16). */
+/* After the 21 bytes: phase (1), log_index (8) and transaction_id (16). */
 #define SNAPSHOT_REP_EXT_LEN (SNAPSHOT_REP_LEN + 1 + 8 + SMR_TRSC_ID_SIZE)
 
 static void put_be64(uint8_t *p, uint64_t v) {
@@ -85,7 +85,7 @@ static int endpoint_is_self(const superpeer_t *sp, uint32_t ipv4, uint16_t port)
   return sp && ipv4 == sp->cfg.ipv4 && port == sp->cfg.port;
 }
 
-/* Conecta com prazo no connect e em cada send/recv. Um nó parado não segura a rodada. */
+/* Connects with a deadline on connect and on each send/recv. A stalled node does not hold up the round. */
 static int dial(const char *ip, uint16_t port, int io_timeout_ms) {
   int fd = net_connect_timeout(ip, port, SMR_CONNECT_TIMEOUT_MS);
 
@@ -96,7 +96,7 @@ static int dial(const char *ip, uint16_t port, int io_timeout_ms) {
   return fd;
 }
 
-/* O log fica dono do bloco novo. O ponteiro de origem continua com quem chamou. */
+/* The log owns the new block. The source pointer stays with the caller. */
 static int entry_clone(smr_entry_t *dst, const smr_entry_t *src) {
   size_t bytes;
 
@@ -244,7 +244,7 @@ int smr_log_apply(smr_log_t *log, metadata_table_t *table, const smr_entry_t *en
          (unsigned long long)entry->log_index, op_label(entry->operation), entry->name,
          (unsigned long long)entry->log_index);
   fflush(stdout);
-  /* Quem tem o superpeer_t chama lfu_invalidate depois de soltar smr_lock. */
+  /* The holder of the superpeer_t calls lfu_invalidate after releasing smr_lock. */
   return 1;
 }
 
@@ -387,7 +387,7 @@ static int find_member(superpeer_t *sp, const node_id_t *id, member_t *out) {
   return 0;
 }
 
-/* 1 aplica aqui. 0 encaminha para remote. -1 não achou o coordenador. */
+/* 1 applies here. 0 forwards to remote. -1 coordinator not found. */
 static int coordinator_local(superpeer_t *sp, int *broadcast, member_t *remote) {
   node_id_t id;
   int has;
@@ -415,7 +415,7 @@ static int coordinator_local(superpeer_t *sp, int *broadcast, member_t *remote) 
   return 0;
 }
 
-/* Quem chama já segura metadata_lock e smr_lock. O pacote, se pedido, é cópia. */
+/* The caller already holds metadata_lock and smr_lock. The packed buffer, if requested, is a copy. */
 static int seal_locked(superpeer_t *sp, smr_op_t op, const char *name,
                        const uint8_t object_id[METADATA_OBJECT_ID_SIZE], const file_metadata_t *meta,
                        uint8_t **packed_out, size_t *packed_len) {
@@ -532,7 +532,7 @@ static int send_frame(int fd, const superpeer_t *sp, const pl_header *req, uint1
   return rc == NET_OK;
 }
 
-/* smr_lock já está solto. Tira o registro do cache e anuncia o nome instalado. */
+/* smr_lock is already released. Evicts the record from the cache and announces the installed name. */
 static void notify_applied(superpeer_t *sp, const uint8_t object_id[METADATA_OBJECT_ID_SIZE],
                            const char *name) {
   if (sp && sp->lfu_invalidate && object_id && !metadata_id_is_zero(object_id)) {
@@ -571,7 +571,7 @@ static int finish_locked(superpeer_t *sp, smr_tx_phase_t decision) {
   return ok;
 }
 
-/* Pausa só no coordenador, entre o último YES e o COMMIT. Sem a variável, é zero. */
+/* Pause on the coordinator only, between the last YES and the COMMIT. Zero if the variable is unset. */
 static void pause_after_prepare(void) {
   const char *env = getenv("BT_PAUSE_AFTER_PREPARE");
   char *end = NULL;
@@ -587,7 +587,7 @@ static void pause_after_prepare(void) {
   sleep((unsigned int)seconds);
 }
 
-/* Quem chama segura two_pc_mu. O slot já está PREPARED. */
+/* The caller holds two_pc_mu. The slot is already PREPARED. */
 static int round_two_pc(superpeer_t *sp, const uint8_t *packed, size_t packed_len) {
   member_t targets[MEMBER_TABLE_MAX_SIZE];
   int fds[MEMBER_TABLE_MAX_SIZE];
@@ -645,7 +645,7 @@ static int round_two_pc(superpeer_t *sp, const uint8_t *packed, size_t packed_le
       if (fd >= 0) {
         net_close(fd);
       }
-      fprintf(stderr, "2PC: %s:%u inalcançável; conta como NO\n", ip, (unsigned)targets[i].port);
+      fprintf(stderr, "2PC: %s:%u unreachable; counts as NO\n", ip, (unsigned)targets[i].port);
       printf("NO\n");
       votes[n_votes++] = 0;
       continue;
@@ -653,7 +653,7 @@ static int round_two_pc(superpeer_t *sp, const uint8_t *packed, size_t packed_le
     msg = simple_recv(fd, reply, sizeof reply);
     yes = msg.status == NET_OK && msg.header.msg_type == ACK;
     if (msg.status != NET_OK) {
-      fprintf(stderr, "2PC: sem voto de %s:%u (prazo de %d ms); conta como NO\n", ip,
+      fprintf(stderr, "2PC: no vote from %s:%u (deadline %d ms); counts as NO\n", ip,
               (unsigned)targets[i].port, SMR_IO_TIMEOUT_MS);
     }
     printf("%s\n", yes ? "YES" : "NO");
@@ -699,7 +699,7 @@ static int round_two_pc(superpeer_t *sp, const uint8_t *packed, size_t packed_le
   return 0;
 }
 
-/* Quem chama segura two_pc_mu e já deixou o slot PREPARED. */
+/* The caller holds two_pc_mu and has already left the slot PREPARED. */
 static int finish_decision(superpeer_t *sp, const uint8_t *packed, size_t packed_len, int replicate) {
   int ok;
 
@@ -902,7 +902,7 @@ static int put_object_id(const char *name, const uint8_t *value, size_t value_le
   return ok;
 }
 
-/* Índice 0 pede ao coordenador para selar. A entrada que volta é a que entra no log. */
+/* Index 0 asks the coordinator to seal. The entry that comes back is the one that goes into the log. */
 static int forward_proposal(superpeer_t *sp, const member_t *coord, smr_op_t op, const char *name,
                             const uint8_t object_id[METADATA_OBJECT_ID_SIZE],
                             const file_metadata_t *meta) {
@@ -1096,7 +1096,7 @@ static void read_local_view(superpeer_t *sp, tx_view_t *out) {
   pthread_mutex_unlock(&sp->smr_lock);
 }
 
-/* Lê last_applied e, se a resposta trouxer, a gaveta PREPARED. */
+/* Reads last_applied and, if the reply carries it, the PREPARED slot. */
 static int peer_tx_view(superpeer_t *sp, const char *ip, uint16_t port, tx_view_t *out) {
   uint64_t mine;
   uint8_t req[SNAPSHOT_REQ_LEN];
@@ -1195,7 +1195,7 @@ static void broadcast_decision(superpeer_t *sp, int commit, const uint8_t tid[SM
   }
 }
 
-/* Pergunta a gaveta de cada vivo. Alguém com COMMIT: completa. Ninguém: ABORT. */
+/* Asks each live node for its slot. If anyone has COMMIT: complete it. Nobody: ABORT. */
 static void recover_prepared(superpeer_t *sp) {
   member_t targets[MEMBER_TABLE_MAX_SIZE];
   tx_view_t views[MEMBER_TABLE_MAX_SIZE + 1];
@@ -1405,17 +1405,17 @@ static int close_slot(superpeer_t *sp, const uint8_t *payload, size_t len, int c
   return ok;
 }
 
-/* Desfecho de um slot PREPARED, segundo o coordenador. */
+/* Outcome of a PREPARED slot, according to the coordinator. */
 typedef enum {
-  SETTLE_PENDING = 0, /* coordenador ainda decide, não responde ou está atrás: tentar depois */
+  SETTLE_PENDING = 0, /* coordinator still deciding, not answering or behind: retry later */
   SETTLE_COMMITTED,
   SETTLE_ABORTED
 } settle_t;
 
 /*
- * Termination protocol do participante: pergunta ao coordenador o que foi da
- * transação (tid, index) que ficou sem decisão neste nó. Só fecha o slot quando
- * o coordenador prova o desfecho. Um voto YES nunca vira abort por conta própria.
+ * Participant termination protocol: asks the coordinator what became of the
+ * transaction (tid, index) left undecided on this node. Only closes the slot when
+ * the coordinator proves the outcome. A YES vote never turns into an abort on its own.
  */
 static settle_t settle_with_coordinator(superpeer_t *sp, const uint8_t tid[SMR_TRSC_ID_SIZE],
                                         uint64_t index) {
@@ -1436,14 +1436,14 @@ static settle_t settle_with_coordinator(superpeer_t *sp, const uint8_t tid[SMR_T
   put_be64(body + SMR_TRSC_ID_SIZE, index);
 
   if (view.last_applied >= index) {
-    /* O coordenador aplicou: foi COMMIT. O IST traz a entrada que este nó não viu. */
+    /* The coordinator applied it: it was COMMIT. The IST brings the entry this node has not seen. */
     ist_from(sp, ip, port);
     read_local_view(sp, &mine);
     if (mine.last_applied < index) {
       return SETTLE_PENDING;
     }
     close_slot(sp, body, DECISION_WIRE, 1);
-    printf("settled LogIndex %llu: aplicado no coordenador\n", (unsigned long long)index);
+    printf("settled LogIndex %llu: applied on the coordinator\n", (unsigned long long)index);
     fflush(stdout);
     return SETTLE_COMMITTED;
   }
@@ -1451,12 +1451,12 @@ static settle_t settle_with_coordinator(superpeer_t *sp, const uint8_t tid[SMR_T
     return SETTLE_PENDING;
   }
   if (view.last_applied + 1 < index) {
-    /* Coordenador atrás do índice selado (reiniciou, log perdido): quem decide é a eleição. */
+    /* Coordinator behind the sealed index (restarted, log lost): the election decides. */
     return SETTLE_PENDING;
   }
-  /* Sem COMMIT e sem a transação no slot do coordenador: a rodada abortou. */
+  /* No COMMIT and no transaction in the coordinator's slot: the round aborted. */
   close_slot(sp, body, DECISION_WIRE, 0);
-  printf("settled LogIndex %llu: rodada abortada\n", (unsigned long long)index);
+  printf("settled LogIndex %llu: round aborted\n", (unsigned long long)index);
   fflush(stdout);
   return SETTLE_ABORTED;
 }
@@ -1464,7 +1464,7 @@ static settle_t settle_with_coordinator(superpeer_t *sp, const uint8_t tid[SMR_T
 static pthread_mutex_t resync_mu = PTHREAD_MUTEX_INITIALIZER;
 static int resync_pending;
 
-/* Depois de uma pausa: fecha um slot sem decisão e põe o log em dia com o coordenador. */
+/* After a pause: closes an undecided slot and brings the log up to date with the coordinator. */
 static void *resync_worker(void *arg) {
   superpeer_t *sp = arg;
   int tries;
@@ -1486,7 +1486,7 @@ static void *resync_worker(void *arg) {
   return NULL;
 }
 
-/* No máximo um resync por vez. Chamadas durante um resync em curso são absorvidas. */
+/* At most one resync at a time. Calls during an ongoing resync are absorbed. */
 static void schedule_resync(superpeer_t *sp) {
   pthread_t thread;
 
@@ -1548,7 +1548,7 @@ int smr_ingest_prepare(struct superpeer *sp, int conn, const pl_header *hdr, con
     fflush(stdout);
     send_error(conn, hdr, &sp->self_id, 1, "NO");
     if (hole) {
-      /* Este nó perdeu COMMITs. Sem o IST, todo PREPARE seguinte também seria NO. */
+      /* This node missed COMMITs. Without the IST, every following PREPARE would also be NO. */
       schedule_resync(sp);
     }
     return 0;
@@ -1556,14 +1556,14 @@ int smr_ingest_prepare(struct superpeer *sp, int conn, const pl_header *hdr, con
   memset(&ack, 0, sizeof ack);
   memcpy(ack.node_id, sp->self_id.bytes, NODE_ID_SIZE);
   if (send_ack(conn, hdr, &sp->self_id, &ack) != NET_OK) {
-    /* O coordenador não ficou com o YES: o slot não pode esperar uma decisão que não vem. */
+    /* The coordinator did not keep the YES: the slot cannot wait for a decision that never comes. */
     schedule_resync(sp);
     return 0;
   }
   printf("YES\n");
   fflush(stdout);
 
-  /* Espera a decisão no mesmo socket. Silêncio longo não aborta: pergunta ao coordenador. */
+  /* Waits for the decision on the same socket. Long silence does not abort: ask the coordinator. */
   net_set_timeout(conn, SMR_IO_TIMEOUT_MS);
   pfd.fd = conn;
   pfd.events = POLLIN;
@@ -1581,7 +1581,7 @@ int smr_ingest_prepare(struct superpeer *sp, int conn, const pl_header *hdr, con
 
       read_local_view(sp, &mine);
       if (!mine.has_prepared || mine.index != index || memcmp(mine.tid, tid, SMR_TRSC_ID_SIZE) != 0) {
-        return 0; /* outra via (recuperação do líder, resync) já fechou o slot */
+        return 0; /* another path (leader recovery, resync) already closed the slot */
       }
     }
     if (settle_with_coordinator(sp, tid, index) != SETTLE_PENDING) {
@@ -1595,7 +1595,7 @@ int smr_ingest_prepare(struct superpeer *sp, int conn, const pl_header *hdr, con
     msg.status = NET_ERROR;
   }
   if (msg.status != NET_OK || (msg.header.msg_type != COMMIT && msg.header.msg_type != ABORT)) {
-    /* Conexão caiu depois do YES: o desfecho se descobre com o coordenador, não com este socket. */
+    /* Connection dropped after the YES: the outcome is learned from the coordinator, not from this socket. */
     schedule_resync(sp);
     return 0;
   }

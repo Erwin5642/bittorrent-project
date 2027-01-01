@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* FNV-1a sobre os 32 bytes. Os baldes sao so o resto da divisao. */
+/* FNV-1a over the 32 bytes. Buckets are just the remainder of the division. */
 static unsigned metadata_bucket(const uint8_t id[METADATA_OBJECT_ID_SIZE]) {
   uint32_t hash = 2166136261u;
   const uint32_t fnv_prime = 16777619u;
@@ -20,7 +20,7 @@ static int metadata_same_id(const uint8_t *a, const uint8_t *b) {
   return memcmp(a, b, METADATA_OBJECT_ID_SIZE) == 0;
 }
 
-/* Copia o registro e o bloco de hashes. O destino fica dono do bloco novo. */
+/* Copies the record and the hash block. The destination owns the new block. */
 static int metadata_copy(file_metadata_t *dst, const file_metadata_t *src) {
   uint8_t *hashes = NULL;
 
@@ -95,7 +95,7 @@ void metadata_table_clear(metadata_table_t *table) {
   metadata_table_init(table);
 }
 
-/* bump_version soma 1 na chave que ja existe. O install grava a version como veio. */
+/* bump_version adds 1 to an existing key. install stores the version as received. */
 static int metadata_table_write(metadata_table_t *table, const file_metadata_t *meta, int bump_version) {
   file_metadata_t copy;
 
@@ -163,7 +163,7 @@ const file_metadata_t *metadata_table_find_id(const metadata_table_t *table,
   return &table->slots[idx].meta;
 }
 
-/* O indice vem do hash. A lista desligada e so a desse balde. */
+/* The index comes from the hash. The chain is only that bucket's. */
 int metadata_table_delete(metadata_table_t *table, const uint8_t object_id[METADATA_OBJECT_ID_SIZE]) {
   unsigned bucket;
   int *link;

@@ -1,7 +1,4 @@
-name: Lint de Markdown
-
-# Checa a formatação dos arquivos .md do repositório (README, docs/). É só checagem: se achar problema, a PR falha e quem escreveu o
-# arquivo corrige e sobe de novo — nenhum commit automático é feito.
+name: Markdown lint
 
 on:
   pull_request:
@@ -17,9 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Rodar markdownlint-cli2
+      - name: Run markdownlint-cli2
         uses: DavidAnson/markdownlint-cli2-action@v16
         with:
-          globs: |
-            **/*.md
-            !third_party/**
+          globs: "**/*.md"

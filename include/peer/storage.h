@@ -8,100 +8,100 @@
 
 /**
  * @file storage.h
- * @brief Armazenamento local de chunks por ObjectID (CP2).
+ * @brief Local chunk storage by ObjectID (CP2).
  *
- * Cada objeto vira um diretório `<root>/<objectid_hex>/` com um arquivo por
- * chunk (`chunk_<i>.bin`). A camada é agnóstica ao conteúdo do chunk: guarda e
- * devolve bytes crus, sejam comprimidos (LZ4) ou não — a compressão é etapa
- * separada do pipeline.
+ * Each object becomes a directory `<root>/<objectid_hex>/` with one file per
+ * chunk (`chunk_<i>.bin`). The layer is agnostic to chunk content: it stores and
+ * returns raw bytes, whether compressed (LZ4) or not — compression is a
+ * separate pipeline stage.
  */
 
-/** Tamanho máximo de um caminho montado por este módulo, incluindo o NUL. */
+/** Maximum length of a path built by this module, including the NUL. */
 #define STORAGE_PATH_MAX 512
 
 /**
- * @brief Monta o caminho do diretório de um objeto: `<root>/<objectid_hex>`.
- * @param out Buffer de destino; o caller aloca.
- * @param out_cap Capacidade de @p out em bytes.
- * @param root Diretório raiz do storage.
- * @param object_id ObjectID de 32 bytes.
- * @return 1 em sucesso, 0 em argumento inválido ou truncamento.
+ * @brief Builds the directory path of an object: `<root>/<objectid_hex>`.
+ * @param out Destination buffer; the caller allocates.
+ * @param out_cap Capacity of @p out in bytes.
+ * @param root Root directory of the storage.
+ * @param object_id 32-byte ObjectID.
+ * @return 1 on success, 0 on invalid argument or truncation.
  */
 int storage_object_dir(char *out, size_t out_cap, const char *root,
                        const uint8_t object_id[NODE_ID_SIZE]);
 
 /**
- * @brief Monta o caminho de um chunk: `<root>/<objectid_hex>/chunk_<index>.bin`.
- * @param out Buffer de destino; o caller aloca.
- * @param out_cap Capacidade de @p out em bytes.
- * @param root Diretório raiz do storage.
- * @param object_id ObjectID de 32 bytes.
- * @param index Índice do chunk.
- * @return 1 em sucesso, 0 em argumento inválido ou truncamento.
+ * @brief Builds the path of a chunk: `<root>/<objectid_hex>/chunk_<index>.bin`.
+ * @param out Destination buffer; the caller allocates.
+ * @param out_cap Capacity of @p out in bytes.
+ * @param root Root directory of the storage.
+ * @param object_id 32-byte ObjectID.
+ * @param index Chunk index.
+ * @return 1 on success, 0 on invalid argument or truncation.
  */
 int storage_chunk_path(char *out, size_t out_cap, const char *root,
                        const uint8_t object_id[NODE_ID_SIZE], uint32_t index);
 
 /**
- * @brief Grava um chunk no storage, criando os diretórios necessários.
- * @param root Diretório raiz do storage.
- * @param object_id ObjectID de 32 bytes.
- * @param index Índice do chunk.
- * @param data Bytes do chunk.
- * @param len Tamanho de @p data em bytes.
- * @return 1 em sucesso, 0 em erro de I/O ou argumento inválido.
+ * @brief Writes a chunk to storage, creating the necessary directories.
+ * @param root Root directory of the storage.
+ * @param object_id 32-byte ObjectID.
+ * @param index Chunk index.
+ * @param data Chunk bytes.
+ * @param len Size of @p data in bytes.
+ * @return 1 on success, 0 on I/O error or invalid argument.
  */
 int storage_put_chunk(const char *root, const uint8_t object_id[NODE_ID_SIZE],
                       uint32_t index, const uint8_t *data, size_t len);
 
 /**
- * @brief Lê um chunk do storage.
- * @param root Diretório raiz do storage.
- * @param object_id ObjectID de 32 bytes.
- * @param index Índice do chunk.
- * @param out Destino; o caller aloca.
- * @param out_cap Capacidade de @p out em bytes.
- * @param out_len Recebe o número de bytes lidos.
- * @return 1 em sucesso, 0 se não existir, não couber em @p out ou em erro de I/O.
+ * @brief Reads a chunk from storage.
+ * @param root Root directory of the storage.
+ * @param object_id 32-byte ObjectID.
+ * @param index Chunk index.
+ * @param out Destination; the caller allocates.
+ * @param out_cap Capacity of @p out in bytes.
+ * @param out_len Receives the number of bytes read.
+ * @return 1 on success, 0 if it does not exist, does not fit in @p out, or on I/O error.
  */
 int storage_get_chunk(const char *root, const uint8_t object_id[NODE_ID_SIZE],
                       uint32_t index, uint8_t *out, size_t out_cap, size_t *out_len);
 
 /**
- * @brief Indica se um chunk existe no storage.
- * @return 1 se existir, 0 caso contrário.
+ * @brief Tells whether a chunk exists in storage.
+ * @return 1 if it exists, 0 otherwise.
  */
 int storage_has_chunk(const char *root, const uint8_t object_id[NODE_ID_SIZE],
                       uint32_t index);
 
 /**
- * @brief Tamanho em bytes de um chunk armazenado.
- * @return Tamanho do chunk, ou -1 se não existir/erro.
+ * @brief Size in bytes of a stored chunk.
+ * @return Chunk size, or -1 if it does not exist/on error.
  */
 long storage_chunk_size(const char *root, const uint8_t object_id[NODE_ID_SIZE],
                         uint32_t index);
 
 /**
- * @brief Grava o metadado empacotado indexado por nome: `<root>/index/<name>.meta`.
+ * @brief Writes the packed metadata indexed by name: `<root>/index/<name>.meta`.
  *
- * Permite ao `download` resolver `name → metadado` localmente (o mesmo que o
- * `LOOKUP` faria pela rede), já que upload e download rodam na mesma máquina.
- * @param root Diretório raiz do storage.
- * @param name Nome lógico do arquivo; não pode conter '/'.
- * @param data Bytes do metadado (saída de @c metadata_pack).
- * @param len Tamanho de @p data.
- * @return 1 em sucesso, 0 em nome inválido ou erro de I/O.
+ * Lets `download` resolve `name → metadata` locally (the same as `LOOKUP`
+ * would do over the network), since upload and download run on the same machine.
+ * @param root Root directory of the storage.
+ * @param name Logical name of the file; must not contain '/'.
+ * @param data Metadata bytes (output of @c metadata_pack).
+ * @param len Size of @p data.
+ * @return 1 on success, 0 on invalid name or I/O error.
  */
 int storage_put_meta(const char *root, const char *name, const uint8_t *data, size_t len);
 
 /**
- * @brief Lê o metadado empacotado indexado por nome (ver @c storage_put_meta).
- * @param root Diretório raiz do storage.
- * @param name Nome lógico do arquivo.
- * @param out Destino; o caller aloca.
- * @param out_cap Capacidade de @p out.
- * @param out_len Recebe o número de bytes lidos.
- * @return 1 em sucesso, 0 se não existir, não couber ou em erro de I/O.
+ * @brief Reads the packed metadata indexed by name (see @c storage_put_meta).
+ * @param root Root directory of the storage.
+ * @param name Logical name of the file.
+ * @param out Destination; the caller allocates.
+ * @param out_cap Capacity of @p out.
+ * @param out_len Receives the number of bytes read.
+ * @return 1 on success, 0 if it does not exist, does not fit, or on I/O error.
  */
 int storage_get_meta(const char *root, const char *name, uint8_t *out, size_t out_cap,
                      size_t *out_len);

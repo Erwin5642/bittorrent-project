@@ -6,46 +6,48 @@
 
 /**
  * @file upload.h
- * @brief Pipeline de upload do CP2: fragmenta, comprime, armazena e monta o metadado.
+ * @brief CP2 upload pipeline: fragments, compresses, stores, and builds the metadata.
  *
- * Junta as etapas do Aluno 1 (fragmentação, LZ4, storage) e produz o
- * @c file_metadata_t que o `peer` envia ao Super Peer via `STORE`. Não faz a
- * parte de rede — isso fica no `peer` (CLI), para manter o pipeline testável.
+ * Combines the Student 1 stages (fragmentation, LZ4, storage) and produces the
+ * @c file_metadata_t that the `peer` sends to the Super Peer via `STORE`. It does
+ * not handle the network part — that stays in the `peer` (CLI), to keep the
+ * pipeline testable.
  */
 
 /**
- * @brief Executa o pipeline local de upload de um arquivo.
+ * @brief Runs the local upload pipeline for a file.
  *
- * Lê o arquivo, calcula o `ObjectID` e os hashes de chunk (sobre os bytes
- * originais), comprime cada chunk com LZ4 e o grava no storage local, e
- * preenche @p out_meta (ObjectID, nome, tamanho, chunk_count, hashes, owner).
- * @param path Caminho do arquivo a publicar.
- * @param storage_root Diretório raiz do storage local.
- * @param owner NodeID de quem publica (vai para @c out_meta->owner).
- * @param out_meta Recebe o metadado; o caller libera com @c metadata_release.
- * @return 1 em sucesso, 0 em erro de I/O, compressão, storage ou alocação.
+ * Reads the file, computes the `ObjectID` and the chunk hashes (over the
+ * original bytes), compresses each chunk with LZ4 and writes it to the local
+ * storage, and fills @p out_meta (ObjectID, name, size, chunk_count, hashes, owner).
+ * @param path Path of the file to publish.
+ * @param storage_root Root directory of the local storage.
+ * @param owner NodeID of the publisher (goes into @c out_meta->owner).
+ * @param out_meta Receives the metadata; the caller releases it with @c metadata_release.
+ * @return 1 on success, 0 on I/O, compression, storage, or allocation error.
  */
 int upload_prepare(const char *path, const char *storage_root,
                    const node_id_t *owner, file_metadata_t *out_meta);
 
 /**
- * @brief Imprime o relatório de verificação do CP2 (File/Size/ObjectID/Chunks/...).
- * @param meta Metadado preenchido por @c upload_prepare.
+ * @brief Prints the CP2 verification report (File/Size/ObjectID/Chunks/...).
+ * @param meta Metadata filled by @c upload_prepare.
  */
 void upload_print_report(const file_metadata_t *meta);
 
 /**
- * @brief Envia os chunks já comprimidos ao Super Peer, um DOWNLOAD_REP por chunk.
+ * @brief Sends the already-compressed chunks to the Super Peer, one DOWNLOAD_REP per chunk.
  *
- * Lê os blocos gravados por @c upload_prepare e os entrega em paralelo. Cada
- * worker abre a própria conexão. O STORE do metadado fica a cargo do chamador
- * e precisa ter sido aceito antes: o Super Peer recusa chunk sem registro.
- * @param host IPv4 do Super Peer.
- * @param port Porta TCP do Super Peer.
- * @param self NodeID de quem envia (vira @c src_node).
- * @param meta Metadado já aceito no STORE.
- * @param storage_root Diretório de onde ler os chunks comprimidos.
- * @return 1 se todos os chunks foram confirmados com ACK, 0 em falha de rede ou I/O.
+ * Reads the blocks written by @c upload_prepare and delivers them in parallel.
+ * Each worker opens its own connection. The metadata STORE is the caller's
+ * responsibility and must have been accepted beforehand: the Super Peer refuses
+ * a chunk with no record.
+ * @param host IPv4 of the Super Peer.
+ * @param port TCP port of the Super Peer.
+ * @param self NodeID of the sender (becomes @c src_node).
+ * @param meta Metadata already accepted by the STORE.
+ * @param storage_root Directory to read the compressed chunks from.
+ * @return 1 if all chunks were acknowledged with ACK, 0 on network or I/O failure.
  */
 int upload_send_chunks(const char *host, uint16_t port, const node_id_t *self,
                        const file_metadata_t *meta, const char *storage_root);

@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Conferências dos cenários. As de log (wait_log, assert_round, assert_log_sequence,
-# assert_lines_in_order, assert_exact_absent, assert_name_absent) são as do harness de
-# fluxo (tests/flow/lib.sh) e leem os logs espelhados em tests/cluster/logs.
+# Scenario checks. The log ones (wait_log, assert_round, assert_log_sequence,
+# assert_lines_in_order, assert_exact_absent, assert_name_absent) come from the flow
+# harness (tests/e2e/lib.sh) and read the mirrored logs in tests/cluster/logs.
 
-# shellcheck source=../../flow/lib.sh
-source "$CLUSTER_DIR/../flow/lib.sh"
+# shellcheck source=../../e2e/lib.sh
+source "$CLUSTER_DIR/../e2e/lib.sh"
 
-# O flow/lib.sh instala um trap que mata PIDS locais; aqui quem encerra é o cluster.
+# e2e/lib.sh installs a trap that kills local PIDs; here the cluster does the shutdown.
 trap - EXIT INT TERM
 
 FLOW_LOG="$LOGS"
 FLOW_OUT="$OUT"
 
-REPORT_FILE="$OUT/relatorio.md"
+REPORT_FILE="$OUT/report.md"
 REPORT_ROWS=()
 REPORT_METRICS=()
 CURRENT_PHASE=""
@@ -20,10 +20,10 @@ CURRENT_PHASE=""
 phase() {
     CURRENT_PHASE="$*"
     section "$*"
-    say "fase: $*"
+    say "phase: $*"
 }
 
-# Registra o resultado da fase atual no relatório (chamada no fim de cada fase).
+# Records the current phase's result in the report (called at the end of each phase).
 phase_done() {
     REPORT_ROWS+=("| $CURRENT_PHASE | PASS | ${1:-} |")
     ok "$CURRENT_PHASE"
@@ -31,12 +31,12 @@ phase_done() {
 
 metric() {
     REPORT_METRICS+=("| $1 | $2 | $3 |")
-    say "métrica: $1 = $2 (alvo: $3)"
+    say "metric: $1 = $2 (target: $3)"
 }
 
-# O die do flow imprime e sai; este registra a fase antes.
+# The flow's die prints and exits; this one records the phase first.
 die() {
-    say "FALHA: $*"
+    say "FAILURE: $*"
     fail "$*"
     REPORT_ROWS+=("| ${CURRENT_PHASE:-?} | FAIL | $* |")
     summary
@@ -45,39 +45,39 @@ die() {
 
 write_report() {
     {
-        echo "# Relatório do cenário — $(date '+%d/%m/%Y %H:%M:%S')"
+        echo "# Scenario report — $(date '+%Y-%m-%d %H:%M:%S')"
         echo
-        echo "Hosts: ${#HOST_LIST[@]}, Super Peers: ${#NODE_LIST[@]}, clientes: ${#CLIENT_LIST[@]}."
+        echo "Hosts: ${#HOST_LIST[@]}, Super Peers: ${#NODE_LIST[@]}, clients: ${#CLIENT_LIST[@]}."
         echo
-        echo "| Fase | Resultado | Detalhe |"
+        echo "| Phase | Result | Detail |"
         echo "| --- | --- | --- |"
         printf '%s\n' "${REPORT_ROWS[@]}"
         if [[ ${#REPORT_METRICS[@]} -gt 0 ]]; then
             echo
-            echo "| Métrica | Medido | Alvo |"
+            echo "| Metric | Measured | Target |"
             echo "| --- | --- | --- |"
             printf '%s\n' "${REPORT_METRICS[@]}"
         fi
         echo
-        echo "Logs de cada processo: \`tests/cluster/logs/\`."
+        echo "Logs for each process: \`tests/cluster/logs/\`."
     } >"$REPORT_FILE"
-    say "relatório em $REPORT_FILE"
+    say "report at $REPORT_FILE"
 }
 
-# --- tempo --------------------------------------------------------------
+# --- time --------------------------------------------------------------
 
 now_ms() {
     local t="${EPOCHREALTIME/,/.}" ms
     ms="${t#*.}"
     local s="${t%.*}"
-    # milissegundos desde a meia-noite local, como os carimbos dos logs
+    # milliseconds since local midnight, like the log timestamps
     local hms hh mm ss
     printf -v hms '%(%H %M %S)T' "$s"
     read -r hh mm ss <<<"$hms"
     echo $(((10#$hh * 3600 + 10#$mm * 60 + 10#$ss) * 1000 + 10#${ms:0:3}))
 }
 
-# Carimbo (ms desde a meia-noite) da última linha do log que casa com o padrão.
+# Timestamp (ms since midnight) of the last log line matching the pattern.
 stamp_ms() {
     local file="$1" pattern="$2"
     awk -v pat="$pattern" '
@@ -94,7 +94,7 @@ stamp_ms() {
         }' "$file"
 }
 
-# Carimbo da primeira linha do log.
+# Timestamp of the log's first line.
 first_stamp_ms() {
     local file="$1"
     head -n1 "$file" | awk '{
@@ -114,53 +114,53 @@ count_lines() {
     logical_log <"$file" | grep -Ec "$pattern" || true
 }
 
-# Espera o padrão aparecer mais vezes do que $min (contagem tirada antes da ação).
+# Waits for the pattern to appear more than $min times (count taken before the action).
 wait_count() {
     local file="$1" pattern="$2" min="$3" timeout="$4" desc="$5" end
-    say "esperando até ${timeout}s em $(basename "$file"): $desc"
+    say "waiting up to ${timeout}s in $(basename "$file"): $desc"
     end=$((SECONDS + timeout))
     while ((SECONDS < end)); do
-        (($(count_lines "$file" "$pattern") > min)) && { say "apareceu: $desc"; return 0; }
+        (($(count_lines "$file" "$pattern") > min)) && { say "appeared: $desc"; return 0; }
         sleep 0.5
     done
-    die "tempo esgotado (${timeout}s) em $(basename "$file"): $desc. Padrão: $pattern"
+    die "timed out (${timeout}s) in $(basename "$file"): $desc. Pattern: $pattern"
 }
 
-# Espera o padrão aparecer no log de qualquer um dos nós dados (ex.: eleição de um novo líder).
+# Waits for the pattern to appear in the log of any of the given nodes (e.g. a new leader election).
 wait_any_log() {
     local pattern="$1" timeout="$2" desc="$3" n end
     shift 3
-    say "esperando até ${timeout}s em ($*): $desc"
+    say "waiting up to ${timeout}s in ($*): $desc"
     end=$((SECONDS + timeout))
     while ((SECONDS < end)); do
         for n in "$@"; do
             if [[ -e "$(node_log "$n")" ]] && logical_log <"$(node_log "$n")" | grep -Eq "$pattern"; then
-                say "apareceu em $n: $desc"
+                say "appeared in $n: $desc"
                 return 0
             fi
         done
         sleep 0.5
     done
-    die "tempo esgotado (${timeout}s): $desc. Padrão: $pattern"
+    die "timed out (${timeout}s): $desc. Pattern: $pattern"
 }
 
-# cl_assert_state <SP> <LogIndex> <Objects> <nomes...>
+# cl_assert_state <SP> <LogIndex> <Objects> <names...>
 cl_assert_state() {
     local name="$1" index="$2" objects="$3" text n
     shift 3
-    say "consultando state em $name: LogIndex $index, Objects: $objects, nomes: $*"
-    text="$(node_state_text "$name")" || die "state de $name não respondeu"
-    grep -qx "LogIndex $index" <<<"$text" || die "state de $name sem LogIndex $index"$'\n'"$text"
-    grep -qx "Objects: $objects" <<<"$text" || die "state de $name sem Objects: $objects"$'\n'"$text"
+    say "querying state on $name: LogIndex $index, Objects: $objects, names: $*"
+    text="$(node_state_text "$name")" || die "state of $name did not respond"
+    grep -qx "LogIndex $index" <<<"$text" || die "state of $name lacks LogIndex $index"$'\n'"$text"
+    grep -qx "Objects: $objects" <<<"$text" || die "state of $name lacks Objects: $objects"$'\n'"$text"
     for n in "$@"; do
-        grep -q "^${n} v" <<<"$text" || die "state de $name sem $n"
+        grep -q "^${n} v" <<<"$text" || die "state of $name lacks $n"
     done
-    ok "state $name LogIndex $index, $objects objetos"
+    ok "state $name LogIndex $index, $objects objects"
 }
 
-# --- coordenador e comandos de cliente ----------------------------------
+# --- coordinator and client commands ----------------------------------
 
-# Nome do Super Peer que anunciou "highest NodeID wins" mais recentemente em algum log.
+# Name of the Super Peer that most recently announced "highest NodeID wins" in any log.
 find_coordinator() {
     local name
     for name in "${NODE_LIST[@]}"; do
@@ -172,14 +172,14 @@ find_coordinator() {
     return 1
 }
 
-# cdo <cliente> <linha...>: executa e falha o cenário se o rc não for 0.
+# cdo <client> <line...>: runs it and fails the scenario if rc is not 0.
 cdo() {
     local name="$1" rc
     shift
     say "$name> $*"
     client_do "$name" "$@"
     rc=$?
-    [[ $rc -eq 0 ]] || die "comando do cliente $name falhou (rc=$rc): $* — ver $(basename "$(client_log "$name")")"
+    [[ $rc -eq 0 ]] || die "client $name command failed (rc=$rc): $* — see $(basename "$(client_log "$name")")"
 }
 
 client_log_has() {
@@ -187,7 +187,7 @@ client_log_has() {
     logical_log <"$(client_log "$name")" | grep -qx -F "$line"
 }
 
-# sha256 de um arquivo no host do cliente.
+# sha256 of a file on the client's host.
 remote_sha() {
     local h="$1" file="$2"
     rrun "$h" sha256 "$file"
